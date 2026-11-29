@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { updateProfilePhoto, updateUserPassword } from "../../api/UserAuthentication/auth.api";
 import PageHead from "../../components/ui/PageHead";
 
 const defaultProfiles = {
@@ -42,8 +43,10 @@ const defaultProfiles = {
 export function Settings({
   role = "COPC Coordinator",
   user = { name: "Account", initials: "U", email: "" },
+  token = "",
   onSaveToast,
 }) {
+  const photoInputRef = useRef(null);
   const profile = defaultProfiles[role] || {
     name: user?.name && user.name !== "Account" ? user.name : "Cathlyn Agua",
     initials: user?.initials && user.initials !== "U" ? user.initials : "CA",
@@ -77,7 +80,22 @@ export function Settings({
     }
   }
 
-  function handleChangePassword(e) {
+  async function handlePhotoChange(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (token && user?.user_id) {
+      try {
+        await updateProfilePhoto(user.user_id, file, token);
+        if (onSaveToast) onSaveToast("Profile photo updated successfully.");
+      } catch (err) {
+        setPasswordError(err.message || "Failed to update profile photo.");
+      }
+    } else if (onSaveToast) {
+      onSaveToast("Profile photo updated.");
+    }
+  }
+
+  async function handleChangePassword(e) {
     e.preventDefault();
     if (!currentPassword || !newPassword || !confirmPassword) {
       setPasswordError("Please fill in all password fields.");
@@ -91,8 +109,20 @@ export function Settings({
       setPasswordError("New password and confirmation do not match.");
       return;
     }
+    if (token && user?.user_id) {
+      try {
+        await updateUserPassword(
+          user.user_id,
+          { currentPassword, newPassword },
+          token
+        );
+      } catch (err) {
+        setPasswordError(err.message || "Failed to update password.");
+        return;
+      }
+    }
     setPasswordError("");
-    setCurrentPassword("**********");
+    setCurrentPassword("");
     setNewPassword("");
     setConfirmPassword("");
     if (onSaveToast) {
@@ -114,7 +144,18 @@ export function Settings({
               <b>{fullName}</b>
               <span>{profile.roleLabel}</span>
             </div>
-            <button type="button" className="btn secondary">
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              style={{ display: "none" }}
+              onChange={handlePhotoChange}
+            />
+            <button
+              type="button"
+              className="btn secondary"
+              onClick={() => photoInputRef.current?.click()}
+            >
               Change Photo
             </button>
           </div>

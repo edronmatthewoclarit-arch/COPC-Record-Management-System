@@ -93,8 +93,46 @@ export const logoutUser = async (token) => {
   }
 };
 
+export const updateProfilePhoto = async (userId, file, token) => {
+  try {
+    const formData = new FormData();
+    formData.append("photo", file);
+    const response = await axios.patch(`${BASE_URL}/users/${userId}/photo`, formData, {
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        "Content-Type": "multipart/form-data",
+      },
+    });
+    return response.data;
+  } catch (error) {
+    const message = error.response?.data?.error || error.message;
+    throw new Error(message);
+  }
+};
+
+export const updateUserPassword = async (userId, { currentPassword, newPassword }, token) => {
+  try {
+    const response = await axios.patch(
+      `${BASE_URL}/users/${userId}/password`,
+      { currentPassword, newPassword },
+      {
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          "Content-Type": "application/json",
+        },
+      }
+    );
+    return response.data;
+  } catch (error) {
+    const message = error.response?.data?.error || error.message;
+    throw new Error(message);
+  }
+};
+
 export default {
   ROLES,
   loginUser,
   logoutUser,
+  updateProfilePhoto,
+  updateUserPassword,
 };

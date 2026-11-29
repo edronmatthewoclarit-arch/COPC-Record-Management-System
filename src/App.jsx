@@ -1,7 +1,7 @@
 import "./App.css";
 import { useEffect, useState } from "react";
-import { getAllDocuments, initialDocuments, initialNotices, updateDocumentStatus } from "./api/CopcViewAPI/document.api";
-import { addRequirement, categoryOptions, getAllRequirements, initialRequirements } from "./api/CopcViewAPI/requirement.api";
+import { getAllDocuments, initialDocuments, initialNotices, updateDocumentStatus, uploadDocument } from "./api/CopcViewAPI/document.api";
+import { addRequirement, addRequirementRecord, categoryOptions, getAllRequirements, initialRequirements } from "./api/CopcViewAPI/requirement.api";
 import { addRepresentative, getRepresentatives } from "./api/CopcViewAPI/representative.api";
 import { getCoordinatorDashboard, initialCoordinatorDashboard } from "./api/CopcViewAPI/dashboard.api";
 import { getNotifications, markAllNotificationsRead, markNotificationRead } from "./api/CopcViewAPI/notification.api";
@@ -449,6 +449,7 @@ export function App() {
             <Settings
               role={currentRole}
               user={user}
+              token={token}
               onSaveToast={done}
             />
           )}
@@ -691,19 +692,27 @@ export function App() {
           className="required-record-modal"
           onClose={() => setModal(null)}
           showClose={false}
-          action={() => {
+          action={async () => {
             if (newRecord.name.trim()) {
-              setAddedRecords((x) => [
-                ...x,
-                {
-                  ...newRecord,
-                  name: newRecord.name.trim(),
-                  responsible:
-                    newRecord.responsible || "Maria Santos - Program Head",
-                  status: "Pending",
-                  type: "Required",
-                },
-              ]);
+              const parentReq = allRequirements[selectedRequirement];
+              const recordPayload = {
+                ...newRecord,
+                name: newRecord.name.trim(),
+                responsible:
+                  newRecord.responsible || "Maria Santos - Program Head",
+                status: "Pending",
+                type: "Required",
+              };
+              if (token && parentReq?.id) {
+                try {
+                  await addRequirementRecord(parentReq.id, recordPayload, token);
+                } catch (err) {
+                  setToast(err.message || "Failed to add required record.");
+                  setTimeout(() => setToast(""), 3000);
+                  return;
+                }
+              }
+              setAddedRecords((x) => [...x, recordPayload]);
               done(
                 `${newRecord.name.trim()} was added successfully.`,
                 "requirementDetail"
@@ -923,7 +932,28 @@ export function App() {
         <SendFileModal
           defaultRole={sendFileRole}
           onClose={() => setModal(null)}
-          onSendFile={(newFileData) => {
+          onSendFile={async (newFileData) => {
+            if (token && newFileData.file) {
+              try {
+                const formData = new FormData();
+                formData.append("file", newFileData.file);
+                formData.append("document_name", newFileData.documentName || newFileData.name);
+                formData.append("requirement", newFileData.requirement || "Other Requirements");
+                formData.append("notes", newFileData.notes || "");
+                const uploaded = await uploadDocument(formData, token);
+                setDocuments((prev) => [uploaded, ...prev]);
+                done(
+                  `File "${uploaded.name || newFileData.name}" sent successfully to the COPC Coordinator.`,
+                  "documents"
+                );
+                return;
+              } catch (err) {
+                setToast(err.message || "Failed to upload document.");
+                setTimeout(() => setToast(""), 3000);
+                return;
+              }
+            }
+
             const newDoc = {
               id: Date.now(),
               name: newFileData.name,

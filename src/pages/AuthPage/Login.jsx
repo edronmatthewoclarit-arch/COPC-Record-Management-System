@@ -33,8 +33,8 @@ export function Login({ onLogin }) {
     event.preventDefault();
     try {
       setError("");
-      await loginUser({ email, password, role });
-      onLogin(role, email);
+      const authData = await loginUser({ email, password, role });
+      onLogin(authData);
     } catch (err) {
       setError(err.message);
     }

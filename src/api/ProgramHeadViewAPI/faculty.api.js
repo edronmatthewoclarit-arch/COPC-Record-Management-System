@@ -1,68 +1,45 @@
-// Faculty API for Program Head view
+import axios from "axios";
 
-export const initialFacultyRecords = [
-  {
-    id: 1,
-    name: "Dr. Ana Reyes",
-    rank: "Associate Professor",
-    degree: "Ph.D. in Computer Science",
-    specialization: "Software Engineering & AI",
-    status: "Active",
-    email: "ana.reyes@msunaawan.edu.ph",
-  },
-  {
-    id: 2,
-    name: "Prof. Juan Dela Cruz",
-    rank: "Assistant Professor",
-    degree: "MS Information Technology",
-    specialization: "Database & Data Mining",
-    status: "Active",
-    email: "juan.delacruz@msunaawan.edu.ph",
-  },
-  {
-    id: 3,
-    name: "Engr. Rizal Lim",
-    rank: "Instructor",
-    degree: "BS Computer Engineering / MIT",
-    specialization: "Networks & Security",
-    status: "Active",
-    email: "rizal.lim@msunaawan.edu.ph",
-  },
-  {
-    id: 4,
-    name: "Prof. Maria Santos",
-    rank: "Program Head",
-    degree: "Doctor of Information Tech",
-    specialization: "Information Systems",
-    status: "Active",
-    email: "maria.santos@msunaawan.edu.ph",
-  },
-];
+const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
 
-export const getFacultyRecords = async (_token) => {
+const getAuthHeaders = (token) => ({
+  headers: {
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    "Content-Type": "application/json",
+  },
+});
+
+export const initialFacultyRecords = [];
+
+export const getFacultyRecords = async (token) => {
   try {
-    return initialFacultyRecords;
+    const response = await axios.get(`${BASE_URL}/faculty`, getAuthHeaders(token));
+    return Array.isArray(response.data) ? response.data : [];
   } catch (error) {
-    console.error("Error fetching faculty records:", error);
+    console.error("Error fetching faculty records:", error.response?.data?.error || error.message);
     throw error;
   }
 };
 
-export const addFacultyRecord = async (data, _token) => {
+export const addFacultyRecord = async (data, token) => {
   try {
-    return { id: Date.now(), status: "Active", ...data };
+    const response = await axios.post(`${BASE_URL}/faculty`, data, getAuthHeaders(token));
+    return response.data;
   } catch (error) {
-    console.error("Error adding faculty record:", error);
-    throw error;
+    const message = error.response?.data?.error || error.message;
+    console.error("Error adding faculty record:", message);
+    throw new Error(message);
   }
 };
 
-export const updateFacultyRecord = async (id, data, _token) => {
+export const updateFacultyRecord = async (id, data, token) => {
   try {
-    return { id, ...data };
+    const response = await axios.put(`${BASE_URL}/faculty/${id}`, data, getAuthHeaders(token));
+    return response.data;
   } catch (error) {
-    console.error(`Error updating faculty record with ID ${id}:`, error);
-    throw error;
+    const message = error.response?.data?.error || error.message;
+    console.error(`Error updating faculty record with ID ${id}:`, message);
+    throw new Error(message);
   }
 };
 

@@ -2,9 +2,9 @@ import { initialCoordinatorDashboard } from "../../api/CopcViewAPI/dashboard.api
 import PageHead from "../../components/ui/PageHead";
 import UiIcon from "../../components/ui/UiIcon";
 
-export function CoordinatorDashboard({ setPage }) {
+export function CoordinatorDashboard({ setPage, data = initialCoordinatorDashboard }) {
   const { progress, recentActivities, documentUpdates } =
-    initialCoordinatorDashboard;
+    data || initialCoordinatorDashboard;
 
   return (
     <>

@@ -10,6 +10,7 @@ import PageHead from "../../components/ui/PageHead";
 import UiIcon from "../../components/ui/UiIcon";
 
 export function Requirements({
+  requirements = initialRequirements,
   openRequirement,
   openAdd,
   addedRequirements,
@@ -24,7 +25,7 @@ export function Requirements({
   const reviserRoles = [];
 
   const enriched = [
-    ...initialRequirements.map((r, i) => {
+    ...requirements.map((r, i) => {
       const records = recordsByRequirement[r.name] || [];
       const calculatedStatus = records.some((x) => x.status === "For Revision")
         ? "For Revision"
@@ -33,16 +34,16 @@ export function Requirements({
           : "Approved";
       return {
         ...r,
-        status: calculatedStatus,
+        status: r.status || calculatedStatus,
         index: i,
-        category: categories[i],
+        category: r.category || categories[i],
         reviser: revisers[i],
         reviserRole: reviserRoles[i],
       };
     }),
     ...addedRequirements.map((r, i) => ({
       ...r,
-      index: initialRequirements.length + i,
+      index: requirements.length + i,
       status: "Requested",
       uploader: "—",
       role: r.responsible,
@@ -78,10 +79,13 @@ export function Requirements({
     setDraft([]);
   };
 
-  const recordCounts = initialRequirements.map(
-    (r) => (recordsByRequirement[r.name] || []).length
+  const recordCounts = enriched.map(
+    (r) => r.recordCount ?? (recordsByRequirement[r.name] || []).length
   );
-  const progress = initialRequirements.map((r) => {
+  const progress = enriched.map((r) => {
+    if (typeof r.recordCount === "number" && r.recordCount > 0) {
+      return Math.round(((r.approvedCount || 0) / r.recordCount) * 100);
+    }
     const rows = recordsByRequirement[r.name] || [];
     return rows.length
       ? Math.round(

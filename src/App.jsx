@@ -1,7 +1,10 @@
 import "./App.css";
 import { useEffect, useState } from "react";
-import { initialDocuments, initialNotices } from "./api/CopcViewAPI/document.api";
-import { categoryOptions, initialRequirements } from "./api/CopcViewAPI/requirement.api";
+import { getAllDocuments, initialDocuments, initialNotices, updateDocumentStatus } from "./api/CopcViewAPI/document.api";
+import { addRequirement, categoryOptions, getAllRequirements, initialRequirements } from "./api/CopcViewAPI/requirement.api";
+import { addRepresentative, getRepresentatives } from "./api/CopcViewAPI/representative.api";
+import { getCoordinatorDashboard, initialCoordinatorDashboard } from "./api/CopcViewAPI/dashboard.api";
+import { getNotifications, markAllNotificationsRead, markNotificationRead } from "./api/CopcViewAPI/notification.api";
 import Header from "./components/layout/Header";
 import Sidebar from "./components/layout/Sidebar";
 import Modal from "./components/ui/Modal";
@@ -19,8 +22,8 @@ import Reports from "./pages/CopcCoordinatorPage/Reports";
 import Representatives from "./pages/CopcCoordinatorPage/Representatives";
 import Requests, { RequestDetail } from "./pages/ProgramHeadPage/Requests";
 import NewRequestModal from "./pages/ProgramHeadPage/NewRequestModal";
-import { initialProgramHeadRequests } from "./api/ProgramHeadViewAPI/request.api";
-import { initialFacultyRecords } from "./api/ProgramHeadViewAPI/faculty.api";
+import { createDocumentRequest, getMyRequests, initialProgramHeadRequests } from "./api/ProgramHeadViewAPI/request.api";
+import { addFacultyRecord, getFacultyRecords, initialFacultyRecords } from "./api/ProgramHeadViewAPI/faculty.api";
 import RequirementDetails, { RecordDetails } from "./pages/CopcCoordinatorPage/RequirementDetails";
 import Requirements from "./pages/CopcCoordinatorPage/Requirements";
 import Review from "./pages/CopcCoordinatorPage/Review";
@@ -28,7 +31,7 @@ import Settings from "./pages/SharedPage/Settings";
 import UserDashboard from "./pages/ProgramHeadPage/UserDashboard";
 
 export function App() {
-  const { logged, currentRole, user, login, logout } = useAuth();
+  const { logged, token, currentRole, user, login, logout } = useAuth();
 
   const [theme, setTheme] = useState(
     () => localStorage.getItem("copc-theme") || "light"
@@ -60,6 +63,7 @@ export function App() {
   const [selectedDocObj, setSelectedDocObj] = useState(null);
   const [selectedRecord, setSelectedRecord] = useState(null);
 
+  const [requirements, setRequirements] = useState(initialRequirements);
   const [addedRequirements, setAddedRequirements] = useState([]);
   const [addedRecords, setAddedRecords] = useState([]);
   const [addedRepresentatives, setAddedRepresentatives] = useState([]);
@@ -67,6 +71,35 @@ export function App() {
   const [facultyRecords, setFacultyRecords] = useState(initialFacultyRecords);
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [documents, setDocuments] = useState(initialDocuments);
+  const [coordinatorDashboard, setCoordinatorDashboard] = useState(initialCoordinatorDashboard);
+
+  useEffect(() => {
+    if (!logged || !token) return;
+    let active = true;
+
+    Promise.allSettled([
+      getAllRequirements(token),
+      getAllDocuments(token),
+      getRepresentatives(token),
+      getFacultyRecords(token),
+      getMyRequests(token),
+      getCoordinatorDashboard(token),
+      getNotifications(token),
+    ]).then(([reqRes, docRes, repRes, facRes, reqstRes, dashRes, notifRes]) => {
+      if (!active) return;
+      if (reqRes.status === "fulfilled") setRequirements(reqRes.value);
+      if (docRes.status === "fulfilled") setDocuments(docRes.value);
+      if (repRes.status === "fulfilled") setAddedRepresentatives(repRes.value);
+      if (facRes.status === "fulfilled") setFacultyRecords(facRes.value);
+      if (reqstRes.status === "fulfilled") setRequests(reqstRes.value);
+      if (dashRes.status === "fulfilled") setCoordinatorDashboard(dashRes.value);
+      if (notifRes.status === "fulfilled") setNotices(notifRes.value);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [logged, token]);
   const [sendFileRole, setSendFileRole] = useState("Faculty");
   const [revisionRemarks, setRevisionRemarks] = useState("");
   const [approvalRemarks, setApprovalRemarks] = useState("");
@@ -119,22 +152,30 @@ export function App() {
     setTimeout(() => setToast(""), 3000);
   };
 
-  const markAll = () =>
+  const markAll = async () => {
     setNotices((items) => items.map((n) => ({ ...n, read: true })));
+    if (token) {
+      markAllNotificationsRead(token).catch(() => {});
+    }
+  };
 
-  const openNotice = (notice) => {
+  const openNotice = async (notice) => {
     setNotices((items) =>
       items.map((n) => (n.id === notice.id ? { ...n, read: true } : n))
     );
+    if (token && notice.id) {
+      markNotificationRead(notice.id, token).catch(() => {});
+    }
     setNotify(false);
-    setPage(notice.target);
+    if (notice.target) setPage(notice.target);
   };
 
   if (!logged) {
     return (
       <Login
-        onLogin={(role, email) => {
-          login(role, email);
+        onLogin={(authData) => {
+          login(authData);
+          const role = typeof authData === "object" ? authData.role : authData;
           if (
             role === "Dean" ||
             role === "Faculty" ||
@@ -149,10 +190,8 @@ export function App() {
     );
   }
 
-  const currentRequirementName =
-    initialRequirements[selectedRequirement]?.name ||
-    addedRequirements[selectedRequirement - initialRequirements.length]?.name ||
-    "";
+  const allRequirements = [...requirements, ...addedRequirements];
+  const currentRequirementName = allRequirements[selectedRequirement]?.name || "";
 
   return (
     <div className="app">
@@ -170,7 +209,7 @@ export function App() {
         <div className="page-view" key={page}>
           {page === "dashboard" &&
             (currentRole === "COPC Coordinator" ? (
-              <CoordinatorDashboard setPage={setPage} />
+              <CoordinatorDashboard setPage={setPage} data={coordinatorDashboard} />
             ) : (
               <UserDashboard
                 role={currentRole}
@@ -182,6 +221,7 @@ export function App() {
 
           {page === "requirements" && (
             <Requirements
+              requirements={requirements}
               addedRequirements={addedRequirements}
               openAdd={() => setModal("addRequirement")}
               openRequirement={(index) => {
@@ -585,17 +625,25 @@ export function App() {
           title="COPC Requirement"
           className="add-requirement-modal"
           onClose={() => setModal(null)}
-          action={() => {
+          action={async () => {
             if (newReq.name.trim()) {
-              setAddedRequirements((x) => [...x, newReq]);
-              done(`${newReq.name} was created successfully.`, "requirements");
-              setNewReq({
-                name: "",
-                category: "Faculty",
-                description: "",
-                responsible: "Program Head",
-                year: "2026–2027",
-              });
+              try {
+                const created = token
+                  ? await addRequirement(newReq, token)
+                  : newReq;
+                setAddedRequirements((x) => [...x, created]);
+                done(`${newReq.name} was created successfully.`, "requirements");
+                setNewReq({
+                  name: "",
+                  category: "Faculty",
+                  description: "",
+                  responsible: "Program Head",
+                  year: "2026–2027",
+                });
+              } catch (err) {
+                setToast(err.message || "Failed to create requirement.");
+                setTimeout(() => setToast(""), 3000);
+              }
             } else {
               setModal(null);
             }
@@ -720,16 +768,30 @@ export function App() {
         <Modal
           title="Send revision request?"
           onClose={() => setModal(null)}
-          action={() => {
+          action={async () => {
             const targetDoc = selectedDocObj || documents[selectedDocument];
+            const remarkText = revisionRemarks || "Please revise and resubmit.";
             if (targetDoc) {
+              if (token && targetDoc.id) {
+                try {
+                  await updateDocumentStatus(
+                    targetDoc.id,
+                    { decision: "For Revision", comments: remarkText },
+                    token
+                  );
+                } catch (err) {
+                  setToast(err.message || "Failed to update document status.");
+                  setTimeout(() => setToast(""), 3000);
+                  return;
+                }
+              }
               setDocuments((prevDocs) =>
                 prevDocs.map((d) =>
                   d.name === targetDoc.name || d.id === targetDoc.id
                     ? {
                         ...d,
                         status: "For Revision",
-                        remark: revisionRemarks || "Please revise and resubmit.",
+                        remark: remarkText,
                       }
                     : d
                 )
@@ -738,7 +800,7 @@ export function App() {
                 setSelectedDocObj((prev) => ({
                   ...prev,
                   status: "For Revision",
-                  remark: revisionRemarks || "Please revise and resubmit.",
+                  remark: remarkText,
                 }));
               }
             }
@@ -775,9 +837,22 @@ export function App() {
         <Modal
           title="Approve document?"
           onClose={() => setModal(null)}
-          action={() => {
+          action={async () => {
             const targetDoc = selectedDocObj || documents[selectedDocument];
             if (targetDoc) {
+              if (token && targetDoc.id) {
+                try {
+                  await updateDocumentStatus(
+                    targetDoc.id,
+                    { decision: "Approved", comments: approvalRemarks },
+                    token
+                  );
+                } catch (err) {
+                  setToast(err.message || "Failed to approve document.");
+                  setTimeout(() => setToast(""), 3000);
+                  return;
+                }
+              }
               setDocuments((prevDocs) =>
                 prevDocs.map((d) =>
                   d.name === targetDoc.name || d.id === targetDoc.id
@@ -888,7 +963,7 @@ export function App() {
           title="Add Representative"
           showClose={false}
           onClose={() => setModal(null)}
-          action={() => {
+          action={async () => {
             const f = newRep.firstName?.trim() || "";
             const m = newRep.middleName?.trim() || "";
             const l = newRep.lastName?.trim() || "";
@@ -905,28 +980,34 @@ export function App() {
             }
 
             if (finalName) {
-              setAddedRepresentatives((x) => [
-                ...x,
-                {
-                  ...newRep,
-                  name: finalName,
-                  firstName: f,
-                  middleName: m,
-                  lastName: l,
-                },
-              ]);
-              setNewRep({
-                name: "",
-                firstName: "",
-                middleName: "",
-                lastName: "",
-                office: "",
-                program: "Information Technology",
-                email: "",
-                contact: "",
-                status: "Active",
-              });
-              done("Representative was added successfully.", "representatives");
+              const repPayload = {
+                ...newRep,
+                name: finalName,
+                firstName: f,
+                middleName: m,
+                lastName: l,
+              };
+              try {
+                const created = token
+                  ? await addRepresentative(repPayload, token)
+                  : repPayload;
+                setAddedRepresentatives((x) => [created, ...x]);
+                setNewRep({
+                  name: "",
+                  firstName: "",
+                  middleName: "",
+                  lastName: "",
+                  office: "",
+                  program: "Information Technology",
+                  email: "",
+                  contact: "",
+                  status: "Active",
+                });
+                done("Representative was added successfully.", "representatives");
+              } catch (err) {
+                setToast(err.message || "Failed to add representative.");
+                setTimeout(() => setToast(""), 3000);
+              }
             }
           }}
           actionLabel="Add Representative"
@@ -1009,39 +1090,56 @@ export function App() {
         <NewRequestModal
           onClose={() => setModal(null)}
           facultyRecords={facultyRecords}
-          onAddFaculty={(newFac) => {
-            setFacultyRecords((prev) => [...prev, newFac]);
-            setToast(`Added ${newFac.name} to faculty records.`);
-            setTimeout(() => setToast(""), 3000);
+          onAddFaculty={async (newFac) => {
+            try {
+              const created = token
+                ? await addFacultyRecord(newFac, token)
+                : newFac;
+              setFacultyRecords((prev) => [created, ...prev]);
+              setToast(`Added ${created.name} to faculty records.`);
+              setTimeout(() => setToast(""), 3000);
+            } catch (err) {
+              setToast(err.message || "Failed to add faculty record.");
+              setTimeout(() => setToast(""), 3000);
+            }
           }}
-          onSubmit={(newReqData) => {
-            const uploaderFac = facultyRecords.find(
-              (f) =>
-                f.name.toLowerCase() === newReqData.uploader.toLowerCase()
-            );
-            const role = uploaderFac?.position || "Faculty";
-            const newEntry = [
-              newReqData.documentName,
-              newReqData.uploader,
-              role,
-              new Date().toLocaleDateString("en-US", {
-                month: "short",
-                day: "numeric",
-                year: "numeric",
-              }),
-              "Requested",
-              "Just now",
-              newReqData.details,
-            ];
-            newEntry.documentName = newReqData.documentName;
-            newEntry.uploader = newReqData.uploader;
-            newEntry.details = newReqData.details;
-
-            setRequests((prev) => [newEntry, ...prev]);
-            done(
-              `Document request for "${newReqData.documentName}" sent to ${newReqData.uploader}.`,
-              "requests"
-            );
+          onSubmit={async (newReqData) => {
+            try {
+              if (token) {
+                const created = await createDocumentRequest(newReqData, token);
+                setRequests((prev) => [created, ...prev]);
+              } else {
+                const uploaderFac = facultyRecords.find(
+                  (f) =>
+                    f.name.toLowerCase() === newReqData.uploader.toLowerCase()
+                );
+                const role = uploaderFac?.position || "Faculty";
+                const newEntry = [
+                  newReqData.documentName,
+                  newReqData.uploader,
+                  role,
+                  new Date().toLocaleDateString("en-US", {
+                    month: "short",
+                    day: "numeric",
+                    year: "numeric",
+                  }),
+                  "Requested",
+                  "Just now",
+                  newReqData.details,
+                ];
+                newEntry.documentName = newReqData.documentName;
+                newEntry.uploader = newReqData.uploader;
+                newEntry.details = newReqData.details;
+                setRequests((prev) => [newEntry, ...prev]);
+              }
+              done(
+                `Document request for "${newReqData.documentName}" sent to ${newReqData.uploader}.`,
+                "requests"
+              );
+            } catch (err) {
+              setToast(err.message || "Failed to send document request.");
+              setTimeout(() => setToast(""), 3000);
+            }
           }}
         />
       )}

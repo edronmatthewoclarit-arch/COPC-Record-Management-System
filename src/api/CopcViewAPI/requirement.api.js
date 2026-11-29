@@ -1,168 +1,17 @@
-// Uncomment when Express backend is running:
-// import axios from "axios";
-//
-// const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
-//
-// const getAuthHeaders = (token) => ({
-//   headers: {
-//     Authorization: `Bearer ${token}`,
-//     "Content-Type": "application/json",
-//   },
-// });
+import axios from "axios";
 
-export const initialRequirements = [
-  {
-    id: 1,
-    name: "Faculty Information",
-    category: "Faculty",
-    description: "Faculty qualifications, assignments, and supporting records.",
-    role: "Program Head",
-    deadline: "Nov 30, 2026",
-    status: "In Progress",
-    program: "Information Technology",
-  },
-  {
-    id: 2,
-    name: "Curriculum & Syllabi",
-    category: "Curriculum",
-    description: "Course syllabi and curriculum mapping for the BS Information Technology program.",
-    role: "Program Head",
-    deadline: "Nov 25, 2026",
-    status: "Completed",
-    program: "Information Technology",
-  },
-  {
-    id: 3,
-    name: "Physical Facilities & Laboratories",
-    category: "Facilities",
-    description: "Laboratory facilities, equipment inventory, and supporting records.",
-    role: "Office Representative",
-    deadline: "Dec 05, 2026",
-    status: "In Progress",
-    program: "Information Technology",
-  },
-  {
-    id: 4,
-    name: "Library Holdings & Resources",
-    category: "Library",
-    description: "Library holdings, journal subscriptions, and learning resources.",
-    role: "Office Representative",
-    deadline: "Dec 10, 2026",
-    status: "Pending",
-    program: "Information Technology",
-  },
-];
+const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
 
-export const recordsByRequirement = {
-  "Faculty Information": [
-    {
-      id: 101,
-      name: "Faculty Profile",
-      file: "Faculty_Profile_BSIT_2026.pdf",
-      size: "1.6 mb",
-      assigned: "Maria Santos",
-      role: "Faculty",
-      status: "Approved",
-      updated: "October 20, 2026 • 9:50am",
-      version: "v2",
-    },
-    {
-      id: 102,
-      name: "Faculty Qualification Summary",
-      file: "Faculty_Information_BSIT_2026.pdf",
-      size: "1.6 mb",
-      assigned: "Maria Santos",
-      role: "Faculty",
-      status: "For Review",
-      updated: "October 20, 2026 • 9:50am",
-      version: "v2",
-    },
-    {
-      id: 103,
-      name: "Faculty Licenses & Certifications",
-      file: "Faculty_Licenses.pdf",
-      size: "3.1 mb",
-      assigned: "Ana Reyes",
-      role: "Faculty",
-      status: "For Revision",
-      updated: "October 22, 2026 • 3:45pm",
-      version: "v1",
-      remark: "Please re-upload renewed PRC license card and updated certifications.",
-    },
-    {
-      id: 104,
-      name: "Teaching Loads",
-      file: null,
-      size: "—",
-      assigned: "Maria Santos",
-      role: "Faculty",
-      status: "Pending",
-      updated: "—",
-      version: "—",
-    },
-  ],
-  "Curriculum & Syllabi": [
-    {
-      id: 201,
-      name: "Curriculum Map",
-      file: "Curriculum_Mapping_BSIT.pdf",
-      size: "2.4 mb",
-      assigned: "Juan Dela Cruz",
-      role: "Faculty",
-      status: "Approved",
-      updated: "October 18, 2026 • 2:15pm",
-      version: "v2",
-    },
-    {
-      id: 202,
-      name: "ITE183 Course Syllabus",
-      file: "ITE183_Syllabus_v2.pdf",
-      size: "1.8 mb",
-      assigned: "Ana Reyes",
-      role: "Faculty",
-      status: "For Review",
-      updated: "October 24, 2026 • 11:20am",
-      version: "v1",
-    },
-  ],
-  "Physical Facilities & Laboratories": [
-    {
-      id: 301,
-      name: "IT Laboratory Specifications",
-      file: "Laboratory_Equipment_Specs.pdf",
-      size: "3.2 mb",
-      assigned: "Engr. Rizal Lim",
-      role: "Office Representative",
-      status: "Submitted",
-      updated: "October 19, 2026 • 3:30pm",
-      version: "v1",
-    },
-    {
-      id: 302,
-      name: "Physical Plant Inventory",
-      file: null,
-      size: "—",
-      assigned: "Engr. Rizal Lim",
-      role: "Office Representative",
-      status: "Pending",
-      updated: "—",
-      version: "—",
-    },
-  ],
-  "Library Holdings & Resources": [
-    {
-      id: 401,
-      name: "IT Textbooks & Reference List",
-      file: null,
-      size: "—",
-      assigned: "Office Representative",
-      role: "Office Representative",
-      status: "Pending",
-      updated: "—",
-      version: "—",
-    },
-  ],
-};
+const getAuthHeaders = (token) => ({
+  headers: {
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    "Content-Type": "application/json",
+  },
+});
+
+export const initialRequirements = [];
+
+export const recordsByRequirement = {};
 
 export const requirementDescriptions = [
   "Faculty qualifications, assignments, and supporting records.",
@@ -194,21 +43,29 @@ export const roleOptions = [
   "Dean",
 ];
 
+function normalizeRequirement(r) {
+  return {
+    id: r.requirement_id ?? r.id,
+    name: r.requirement_name ?? r.name,
+    description: r.description ?? "",
+    category: r.category ?? "Other",
+    isRequired: r.is_required ?? true,
+    isActive: r.is_active ?? true,
+    recordCount: r.record_count ?? 0,
+    approvedCount: r.approved_count ?? 0,
+  };
+}
+
 /**
  * Fetch all COPC requirements
- * @param {string} _token - JWT Bearer token
+ * @param {string} token - JWT Bearer token
  */
-export const getAllRequirements = async (_token) => {
+export const getAllRequirements = async (token) => {
   try {
-    // Uncomment when Express backend is running:
-    // const response = await axios.get(
-    //   `${BASE_URL}/requirements`,
-    //   getAuthHeaders(_token)
-    // );
-    // return response.data;
-    return initialRequirements;
+    const response = await axios.get(`${BASE_URL}/requirements`, getAuthHeaders(token));
+    return Array.isArray(response.data) ? response.data.map(normalizeRequirement) : [];
   } catch (error) {
-    console.error("Error fetching all requirements:", error);
+    console.error("Error fetching all requirements:", error.response?.data?.error || error.message);
     throw error;
   }
 };
@@ -216,19 +73,17 @@ export const getAllRequirements = async (_token) => {
 /**
  * Fetch a single COPC requirement by ID
  * @param {string|number} id - Requirement ID
- * @param {string} _token - JWT Bearer token
+ * @param {string} token - JWT Bearer token
  */
-export const getRequirementById = async (id, _token) => {
+export const getRequirementById = async (id, token) => {
   try {
-    // Uncomment when Express backend is running:
-    // const response = await axios.get(
-    //   `${BASE_URL}/requirements/${id}`,
-    //   getAuthHeaders(_token)
-    // );
-    // return response.data;
-    return initialRequirements.find((r) => r.id === id) || null;
+    const response = await axios.get(`${BASE_URL}/requirements/${id}`, getAuthHeaders(token));
+    return {
+      ...normalizeRequirement(response.data),
+      records: response.data.records || [],
+    };
   } catch (error) {
-    console.error(`Error fetching requirement with ID ${id}:`, error);
+    console.error(`Error fetching requirement with ID ${id}:`, error.response?.data?.error || error.message);
     throw error;
   }
 };
@@ -236,21 +91,49 @@ export const getRequirementById = async (id, _token) => {
 /**
  * Create a new COPC requirement
  * @param {Object} data - Requirement payload (name, category, description, responsible, year)
- * @param {string} _token - JWT Bearer token
+ * @param {string} token - JWT Bearer token
  */
-export const addRequirement = async (data, _token) => {
+export const addRequirement = async (data, token) => {
   try {
-    // Uncomment when Express backend is running:
-    // const response = await axios.post(
-    //   `${BASE_URL}/requirements`,
-    //   data,
-    //   getAuthHeaders(_token)
-    // );
-    // return response.data;
-    return data;
+    const response = await axios.post(
+      `${BASE_URL}/requirements`,
+      {
+        requirement_name: data.name || data.requirement_name,
+        category: data.category,
+        description: data.description,
+      },
+      getAuthHeaders(token)
+    );
+    return normalizeRequirement(response.data.requirement || response.data);
   } catch (error) {
-    console.error("Error adding new requirement:", error);
-    throw error;
+    const message = error.response?.data?.error || error.message;
+    console.error("Error adding new requirement:", message);
+    throw new Error(message);
+  }
+};
+
+/**
+ * Add a required record under a COPC requirement
+ * @param {string|number} requirementId - Requirement ID
+ * @param {Object} data - Record payload (name, description, target_count)
+ * @param {string} token - JWT Bearer token
+ */
+export const addRequirementRecord = async (requirementId, data, token) => {
+  try {
+    const response = await axios.post(
+      `${BASE_URL}/requirements/${requirementId}/records`,
+      {
+        record_name: data.name || data.record_name,
+        description: data.description,
+        target_count: data.target_count || 1,
+      },
+      getAuthHeaders(token)
+    );
+    return response.data.record || response.data;
+  } catch (error) {
+    const message = error.response?.data?.error || error.message;
+    console.error("Error adding required record:", message);
+    throw new Error(message);
   }
 };
 
@@ -258,4 +141,5 @@ export default {
   getAllRequirements,
   getRequirementById,
   addRequirement,
+  addRequirementRecord,
 };

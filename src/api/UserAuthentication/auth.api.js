@@ -10,6 +10,13 @@ export const ROLES = [
   "Office Representative",
 ];
 
+function getInitials(name = "Account") {
+  const parts = String(name).trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "U";
+  if (parts.length === 1) return parts[0][0].toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
 /**
  * Authenticate a user and retrieve their session & JWT token
  * @param {Object} credentials - { email, password, role }
@@ -27,23 +34,39 @@ export const loginUser = async ({ email, password, role }) => {
       throw new Error("Password must contain at least 8 characters.");
     }
 
-    // Uncomment when Express backend is running:
-    // const response = await axios.post(`${BASE_URL}/auth/login`, {
-    //   email: normalizedEmail,
-    //   password,
-    //   role,
-    // });
-    // return response.data;
+    const response = await axios.post(`${BASE_URL}/auth/login`, {
+      email: normalizedEmail,
+      password,
+      role,
+    });
+
+    const data = response.data;
+    const userObj = data.user || {
+      user_id: data.user_id,
+      name: data.name || "Account",
+      email: data.email || normalizedEmail,
+      role: data.role || role,
+      profile_photo: data.profile_photo || null,
+    };
 
     return {
-      email: normalizedEmail,
-      role,
-      name: "Account",
-      initials: "U",
+      token: data.token,
+      user: {
+        ...userObj,
+        initials: getInitials(userObj.name),
+      },
+      email: userObj.email,
+      role: userObj.role,
+      name: userObj.name,
+      initials: getInitials(userObj.name),
     };
   } catch (error) {
-    console.error("Error logging in user:", error);
-    throw error;
+    const message =
+      error.response?.data?.error ||
+      error.message ||
+      "Unable to sign in. Please check your connection.";
+    console.error("Error logging in user:", message);
+    throw new Error(message);
   }
 };
 
@@ -53,6 +76,7 @@ export const loginUser = async ({ email, password, role }) => {
  */
 export const logoutUser = async (token) => {
   try {
+    if (!token) return null;
     const response = await axios.post(
       `${BASE_URL}/auth/logout`,
       {},
@@ -64,8 +88,8 @@ export const logoutUser = async (token) => {
     );
     return response.data;
   } catch (error) {
-    console.error("Error logging out user:", error);
-    throw error;
+    console.error("Error logging out user:", error.response?.data?.error || error.message);
+    return null;
   }
 };
 

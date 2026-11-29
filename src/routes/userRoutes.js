@@ -10,6 +10,7 @@ const {
   updateProfilePhoto,
   updatePassword,
 } = require('../controllers/userController');
+const { authenticateToken } = require('../middleware/authMiddleware');
 
 // Configure Multer for Profile Photos
 const uploadDir = './uploads/avatars';
@@ -100,7 +101,7 @@ router.post('/register', registerUser);
  *       200:
  *         description: List of all users
  */
-router.get('/', getAllUsers);
+router.get('/', authenticateToken, getAllUsers);
 
 /**
  * @swagger

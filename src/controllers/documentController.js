@@ -52,6 +52,7 @@ const getAllRecords = async (_req, res) => {
 /**
  * POST /api/documents/upload
  * Upload a document file for a requirement record.
+ * If record_id is omitted, resolves or creates the requirement + record from requirement/document_name.
  */
 const uploadDocument = async (req, res) => {
   try {
@@ -59,11 +60,50 @@ const uploadDocument = async (req, res) => {
       return res.status(400).json({ error: 'Please upload a valid document file.' });
     }
 
-    const recordId = req.body.record_id;
+    let recordId = req.body.record_id;
     const uploadedBy = req.user?.user_id || req.body.uploaded_by;
+    const documentName = (req.body.document_name || req.body.record || req.file.originalname).trim();
+    const requirementName = (req.body.requirement || 'Other Requirements').trim();
+    const notes = (req.body.notes || '').trim();
 
-    if (!recordId || !uploadedBy) {
-      return res.status(400).json({ error: 'record_id and uploaded_by are required.' });
+    if (!uploadedBy) {
+      return res.status(400).json({ error: 'uploaded_by is required.' });
+    }
+
+    if (!recordId) {
+      let reqRow = await pool.query(
+        'SELECT requirement_id FROM copc_schema.requirements WHERE LOWER(requirement_name) = LOWER($1) LIMIT 1;',
+        [requirementName]
+      );
+      let requirementId;
+      if (reqRow.rows.length > 0) {
+        requirementId = reqRow.rows[0].requirement_id;
+      } else {
+        const insertedReq = await pool.query(
+          `INSERT INTO copc_schema.requirements (requirement_name, category)
+           VALUES ($1, $2)
+           RETURNING requirement_id;`,
+          [requirementName, 'Other']
+        );
+        requirementId = insertedReq.rows[0].requirement_id;
+      }
+
+      const recRow = await pool.query(
+        `SELECT record_id FROM copc_schema.requirement_records
+         WHERE requirement_id = $1 AND LOWER(record_name) = LOWER($2) LIMIT 1;`,
+        [requirementId, documentName]
+      );
+      if (recRow.rows.length > 0) {
+        recordId = recRow.rows[0].record_id;
+      } else {
+        const insertedRec = await pool.query(
+          `INSERT INTO copc_schema.requirement_records (requirement_id, record_name)
+           VALUES ($1, $2)
+           RETURNING record_id;`,
+          [requirementId, documentName]
+        );
+        recordId = insertedRec.rows[0].record_id;
+      }
     }
 
     let versionNumber = Number(req.body.version_number);
@@ -89,14 +129,16 @@ const uploadDocument = async (req, res) => {
     const normalizedPath = req.file.path.replace(/\\/g, '/');
     const query = `
       INSERT INTO copc_schema.documents
-      (record_id, uploaded_by, previous_version_id, file_name, file_path, file_type, file_size_bytes, version_number, status)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      (record_id, uploaded_by, previous_version_id, document_name, notes, file_name, file_path, file_type, file_size_bytes, version_number, status)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
       RETURNING *;
     `;
     const values = [
       recordId,
       uploadedBy,
       previousVersionId,
+      documentName,
+      notes || null,
       req.file.originalname,
       normalizedPath,
       req.file.mimetype,
@@ -106,6 +148,13 @@ const uploadDocument = async (req, res) => {
     ];
 
     const result = await pool.query(query, values);
+
+    await pool.query(
+      `INSERT INTO copc_schema.activity_logs (user_id, action, description, related_document_id)
+       VALUES ($1, $2, $3, $4);`,
+      [uploadedBy, 'uploaded a document', documentName, result.rows[0].document_id]
+    );
+
     res.status(201).json({ message: 'Document uploaded successfully', document: result.rows[0] });
   } catch (err) {
     console.error(err.message);

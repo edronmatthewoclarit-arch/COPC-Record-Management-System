@@ -2,6 +2,7 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import {
   addFacultyRecord,
+  deleteFacultyRecord,
   updateFacultyRecord,
 } from "../../api/ProgramHeadViewAPI/faculty.api";
 import PageHead from "../../components/ui/PageHead";
@@ -34,13 +35,17 @@ const emptyForm = {
 
 export function FacultyRecords({
   facultyRecords = [],
+  token = "",
   onAddFaculty,
   onUpdateFaculty,
+  onDeleteFaculty,
+  onShowCredentials,
   onNotify,
 }) {
   const [query, setQuery] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const [form, setForm] = useState(emptyForm);
   const [formError, setFormError] = useState("");
 
@@ -153,23 +158,36 @@ export function FacultyRecords({
     try {
       if (editingId !== null) {
         const existing = facultyRecords.find((f) => f.id === editingId);
-        const updated = await updateFacultyRecord(editingId, {
-          ...existing,
-          ...payload,
-        });
+        const updated = await updateFacultyRecord(
+          editingId,
+          {
+            ...existing,
+            ...payload,
+          },
+          token
+        );
         onUpdateFaculty?.(updated);
         onNotify?.(`Updated faculty record for ${formattedName}.`);
       } else {
-        const created = await addFacultyRecord(payload);
+        const created = await addFacultyRecord(payload, token);
         onAddFaculty?.(created);
-        onNotify?.(`Added ${formattedName} to faculty records.`);
+        if (onShowCredentials && created?.credentials) {
+          onShowCredentials({
+            name: created.name || formattedName,
+            role: created.credentials.role || "Faculty",
+            email: created.credentials.email || trimmedEmail,
+            password: created.credentials.password,
+          });
+        } else {
+          onNotify?.(`Added ${formattedName} to faculty records.`);
+        }
       }
       setModalOpen(false);
       setForm(emptyForm);
       setEditingId(null);
       setFormError("");
-    } catch {
-      setFormError("Unable to save faculty record. Please try again.");
+    } catch (err) {
+      setFormError(err?.message || "Unable to save faculty record. Please try again.");
     }
   };
 
@@ -185,6 +203,22 @@ export function FacultyRecords({
       onNotify?.(`${faculty.name} status updated to ${nextStatus}.`);
     } catch {
       onNotify?.("Failed to update faculty status.");
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    const targetId = deleteTarget.id || deleteTarget.user_id;
+    try {
+      if (token && targetId) {
+        await deleteFacultyRecord(targetId, token);
+      }
+      onDeleteFaculty?.(targetId);
+      onNotify?.(`Deleted faculty record for ${deleteTarget.name}.`);
+      setDeleteTarget(null);
+    } catch (err) {
+      onNotify?.(err?.message || "Failed to delete faculty record.");
+      setDeleteTarget(null);
     }
   };
 
@@ -225,6 +259,7 @@ export function FacultyRecords({
               <th>Email</th>
               <th>Contact Number</th>
               <th>Status</th>
+              <th>Action</th>
             </tr>
           </thead>
           <tbody>
@@ -252,12 +287,21 @@ export function FacultyRecords({
                         {status}
                       </span>
                     </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="btn danger small"
+                        onClick={() => setDeleteTarget(f)}
+                      >
+                        Delete
+                      </button>
+                    </td>
                   </tr>
                 );
               })
             ) : (
               <tr>
-                <td colSpan={6}>
+                <td colSpan={7}>
                   <div className="requirements-empty">
                     <UiIcon name="users" />
                     <b>No faculty records found.</b>
@@ -360,6 +404,19 @@ export function FacultyRecords({
               />
             </label>
           </div>
+        </Modal>
+      )}
+      {deleteTarget && (
+        <Modal
+          title="Delete Faculty Account?"
+          onClose={() => setDeleteTarget(null)}
+          action={handleConfirmDelete}
+          actionLabel="Delete"
+        >
+          <p>
+            Are you sure you want to delete <b>{deleteTarget.name}</b> ({deleteTarget.email})?
+            This will also remove their login credentials from the database.
+          </p>
         </Modal>
       )}
     </>

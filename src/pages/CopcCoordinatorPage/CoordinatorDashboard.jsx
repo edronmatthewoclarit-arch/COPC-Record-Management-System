@@ -75,8 +75,8 @@ export function CoordinatorDashboard({ setPage, data = initialCoordinatorDashboa
           </div>
 
           {recentActivities && recentActivities.length > 0 ? (
-            recentActivities.map((item) => (
-              <div className="activity" key={`${item.name}-${item.time}`}>
+            recentActivities.map((item, idx) => (
+              <div className="activity" key={`${item.name}-${item.time}-${idx}`}>
                 <i className={item.tone}>
                   <UiIcon
                     name={

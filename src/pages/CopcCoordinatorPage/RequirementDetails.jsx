@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
+  getRequirementById,
   initialRequirements,
   recordsByRequirement,
 } from "../../api/CopcViewAPI/requirement.api";
@@ -14,11 +15,13 @@ export function RequirementDetails({
   openRequest,
   openAddRecord,
   openRecord,
+  requirements = initialRequirements,
   addedRecords = [],
   addedRequirements = [],
   recordOverrides = {},
+  token = "",
 }) {
-  const allRequirements = [...initialRequirements, ...addedRequirements];
+  const allRequirements = [...requirements, ...addedRequirements];
   const requirement = allRequirements[index] ||
     allRequirements[0] || { name: "Requirement" };
 
@@ -26,11 +29,60 @@ export function RequirementDetails({
   const [recordFilterOpen, setRecordFilterOpen] = useState(false);
   const [recordStatus, setRecordStatus] = useState("All");
   const [draftRecordStatus, setDraftRecordStatus] = useState("All");
+  const [dbRecords, setDbRecords] = useState([]);
 
-  const baseRecords = recordsByRequirement[requirement.name] || [];
-  const allRecords = [
-    ...baseRecords,
-    ...addedRecords.map((r) => ({
+  useEffect(() => {
+    if (!token || !requirement?.id) {
+      setDbRecords([]);
+      return;
+    }
+    let active = true;
+    getRequirementById(requirement.id, token)
+      .then((detail) => {
+        if (!active) return;
+        const mapped = (detail.records || []).map((rec) => {
+          const dt = rec.uploaded_at || rec.updated_at || rec.created_at;
+          return {
+            id: rec.record_id,
+            requirementId: rec.requirement_id,
+            name: rec.record_name,
+            file: rec.file_name || null,
+            size: "",
+            assigned: rec.assigned_to_name || rec.uploader_name || "—",
+            role: rec.uploader_role || "",
+            status: rec.status || "Pending",
+            updated: dt
+              ? new Date(dt).toLocaleDateString("en-US", {
+                  month: "short",
+                  day: "numeric",
+                  year: "numeric",
+                })
+              : "—",
+            version: rec.version_number ? `v${rec.version_number}` : "—",
+          };
+        });
+        setDbRecords(mapped);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [requirement?.id, token, addedRecords.length]);
+
+  const baseRecords = dbRecords.length > 0
+    ? dbRecords
+    : (recordsByRequirement[requirement.name] || []);
+
+  const extraAdded = addedRecords
+    .filter((r) => {
+      if (requirement?.id && r.requirementId) {
+        return r.requirementId === requirement.id;
+      }
+      return true;
+    })
+    .filter((r) => !baseRecords.some((b) => b.name === r.name))
+    .map((r) => ({
+      id: r.id,
       name: r.name,
       file: null,
       size: "",
@@ -39,8 +91,9 @@ export function RequirementDetails({
       status: r.status || "Pending",
       updated: r.updated || "—",
       version: "—",
-    })),
-  ].map((rec) => {
+    }));
+
+  const allRecords = [...baseRecords, ...extraAdded].map((rec) => {
     if (recordOverrides[rec.name]) {
       return { ...rec, ...recordOverrides[rec.name] };
     }

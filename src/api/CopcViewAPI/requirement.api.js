@@ -46,6 +46,7 @@ export const roleOptions = [
 function normalizeRequirement(r) {
   return {
     id: r.requirement_id ?? r.id,
+    programId: r.program_id ?? r.programId ?? null,
     name: r.requirement_name ?? r.name,
     description: r.description ?? "",
     category: r.category ?? "Other",
@@ -101,6 +102,7 @@ export const addRequirement = async (data, token) => {
         requirement_name: data.name || data.requirement_name,
         category: data.category,
         description: data.description,
+        program_id: data.programId ?? data.program_id ?? null,
       },
       getAuthHeaders(token)
     );
@@ -126,6 +128,9 @@ export const addRequirementRecord = async (requirementId, data, token) => {
         record_name: data.name || data.record_name,
         description: data.description,
         target_count: data.target_count || 1,
+        requirement_type: data.type || "Required",
+        assigned_to_name: data.responsible || "",
+        status: data.status || "Pending",
       },
       getAuthHeaders(token)
     );

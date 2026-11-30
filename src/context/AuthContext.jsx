@@ -15,15 +15,39 @@ function readStoredUser() {
   }
 }
 
+function isTokenValid(rawToken) {
+  if (!rawToken) return false;
+  try {
+    const parts = rawToken.split(".");
+    if (parts.length !== 3) return false;
+    const payload = JSON.parse(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/")));
+    if (payload.exp && payload.exp * 1000 <= Date.now()) {
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(USER_KEY);
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function AuthProvider({ children }) {
-  const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY) || "");
-  const [user, setUser] = useState(
-    () => readStoredUser() || { name: "Account", initials: "U", email: "" }
-  );
+  const [token, setToken] = useState(() => {
+    const stored = localStorage.getItem(TOKEN_KEY) || "";
+    return isTokenValid(stored) ? stored : "";
+  });
+  const [user, setUser] = useState(() => {
+    const stored = localStorage.getItem(TOKEN_KEY) || "";
+    if (!isTokenValid(stored)) return { name: "Account", initials: "U", email: "" };
+    return readStoredUser() || { name: "Account", initials: "U", email: "" };
+  });
   const [currentRole, setCurrentRole] = useState(
     () => readStoredUser()?.role || "COPC Coordinator"
   );
-  const [logged, setLogged] = useState(() => Boolean(localStorage.getItem(TOKEN_KEY)));
+  const [logged, setLogged] = useState(() =>
+    isTokenValid(localStorage.getItem(TOKEN_KEY) || "")
+  );
 
   function login(authData, fallbackEmail = "") {
     if (typeof authData === "object" && authData !== null) {
@@ -63,8 +87,16 @@ export function AuthProvider({ children }) {
     localStorage.removeItem(USER_KEY);
   }
 
+  function updateUser(partialUser) {
+    setUser((prev) => {
+      const next = { ...prev, ...partialUser };
+      localStorage.setItem(USER_KEY, JSON.stringify({ ...next, role: next.role || currentRole }));
+      return next;
+    });
+  }
+
   return (
-    <AuthContext.Provider value={{ logged, token, currentRole, user, login, logout }}>
+    <AuthContext.Provider value={{ logged, token, currentRole, user, login, logout, updateUser }}>
       {children}
     </AuthContext.Provider>
   );

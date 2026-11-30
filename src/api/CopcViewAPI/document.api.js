@@ -33,6 +33,7 @@ function normalizeDocument(d) {
     size: formatBytes(d.file_size_bytes),
     requirement: d.requirement_name ?? d.requirement ?? "General",
     record: d.record_name ?? d.record ?? d.file_name,
+    program: d.program_name ?? d.program ?? "Bachelor of Science in Information Technology",
     uploader: d.uploader_name ?? d.uploader ?? "User",
     role: d.uploader_role ?? d.role ?? "Faculty",
     date: uploadedDate

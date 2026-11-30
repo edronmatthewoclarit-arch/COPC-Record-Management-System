@@ -5,6 +5,8 @@ import { addRequirement, addRequirementRecord, categoryOptions, getAllRequiremen
 import { addRepresentative, getRepresentatives } from "./api/CopcViewAPI/representative.api";
 import { getCoordinatorDashboard, initialCoordinatorDashboard } from "./api/CopcViewAPI/dashboard.api";
 import { getNotifications, markAllNotificationsRead, markNotificationRead } from "./api/CopcViewAPI/notification.api";
+import { getAllUsers } from "./api/UserAuthentication/auth.api";
+import { getAllPrograms } from "./api/CopcViewAPI/program.api";
 import Header from "./components/layout/Header";
 import Sidebar from "./components/layout/Sidebar";
 import Modal from "./components/ui/Modal";
@@ -26,12 +28,13 @@ import { createDocumentRequest, getMyRequests, initialProgramHeadRequests } from
 import { addFacultyRecord, getFacultyRecords, initialFacultyRecords } from "./api/ProgramHeadViewAPI/faculty.api";
 import RequirementDetails, { RecordDetails } from "./pages/CopcCoordinatorPage/RequirementDetails";
 import Requirements from "./pages/CopcCoordinatorPage/Requirements";
+import Programs from "./pages/CopcCoordinatorPage/Programs";
 import Review from "./pages/CopcCoordinatorPage/Review";
 import Settings from "./pages/SharedPage/Settings";
 import UserDashboard from "./pages/ProgramHeadPage/UserDashboard";
 
 export function App() {
-  const { logged, token, currentRole, user, login, logout } = useAuth();
+  const { logged, token, currentRole, user, login, logout, updateUser } = useAuth();
 
   const [theme, setTheme] = useState(
     () => localStorage.getItem("copc-theme") || "light"
@@ -57,6 +60,8 @@ export function App() {
   const [notices, setNotices] = useState(initialNotices);
   const [modal, setModal] = useState(null);
   const [toast, setToast] = useState("");
+  const [successModal, setSuccessModal] = useState(null);
+  const [repCredentialsModal, setRepCredentialsModal] = useState(null);
 
   const [selectedRequirement, setSelectedRequirement] = useState(0);
   const [selectedDocument, setSelectedDocument] = useState(0);
@@ -72,6 +77,9 @@ export function App() {
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [documents, setDocuments] = useState(initialDocuments);
   const [coordinatorDashboard, setCoordinatorDashboard] = useState(initialCoordinatorDashboard);
+  const [users, setUsers] = useState([]);
+  const [programs, setPrograms] = useState([]);
+  const [selectedProgram, setSelectedProgram] = useState("All");
 
   useEffect(() => {
     if (!logged || !token) return;
@@ -85,7 +93,9 @@ export function App() {
       getMyRequests(token),
       getCoordinatorDashboard(token),
       getNotifications(token),
-    ]).then(([reqRes, docRes, repRes, facRes, reqstRes, dashRes, notifRes]) => {
+      getAllUsers(token),
+      getAllPrograms(token),
+    ]).then(([reqRes, docRes, repRes, facRes, reqstRes, dashRes, notifRes, usersRes, progRes]) => {
       if (!active) return;
       if (reqRes.status === "fulfilled") setRequirements(reqRes.value);
       if (docRes.status === "fulfilled") setDocuments(docRes.value);
@@ -94,12 +104,27 @@ export function App() {
       if (reqstRes.status === "fulfilled") setRequests(reqstRes.value);
       if (dashRes.status === "fulfilled") setCoordinatorDashboard(dashRes.value);
       if (notifRes.status === "fulfilled") setNotices(notifRes.value);
+      if (usersRes.status === "fulfilled") setUsers(usersRes.value);
+      if (progRes.status === "fulfilled") setPrograms(progRes.value);
     });
 
     return () => {
       active = false;
     };
   }, [logged, token]);
+
+  useEffect(() => {
+    if (!logged || !token) return;
+    if (page === "dashboard") {
+      getCoordinatorDashboard(token)
+        .then((dash) => setCoordinatorDashboard(dash))
+        .catch(() => {});
+    } else if (page === "requests") {
+      getMyRequests(token)
+        .then((list) => setRequests(list))
+        .catch(() => {});
+    }
+  }, [logged, token, page]);
   const [sendFileRole, setSendFileRole] = useState("Faculty");
   const [revisionRemarks, setRevisionRemarks] = useState("");
   const [approvalRemarks, setApprovalRemarks] = useState("");
@@ -119,6 +144,7 @@ export function App() {
   const [newReq, setNewReq] = useState({
     name: "",
     category: "Faculty",
+    customCategory: "",
     description: "",
     responsible: "Program Head",
     year: "2026–2027",
@@ -127,7 +153,7 @@ export function App() {
   const [newRecord, setNewRecord] = useState({
     name: "",
     description: "",
-    responsible: "Maria Santos - Program Head",
+    responsible: "",
     type: "Required",
     status: "Pending",
   });
@@ -135,9 +161,7 @@ export function App() {
   const [recordOverrides, setRecordOverrides] = useState({});
 
   const [requestRequirement, setRequestRequirement] = useState("");
-  const [requestRecipient, setRequestRecipient] = useState(
-    "Rizal Lim — Office Representative"
-  );
+  const [requestRecipient, setRequestRecipient] = useState("");
   const [requestRemarks, setRequestRemarks] = useState("");
   const [requestFile, setRequestFile] = useState(null);
   const [requestRequirementLocked, setRequestRequirementLocked] =
@@ -145,11 +169,11 @@ export function App() {
 
   const done = (message, next) => {
     setModal(null);
-    setToast(message);
+    setSuccessModal({ title: "Saved Successfully", message });
     if (next) {
       setPage(next);
     }
-    setTimeout(() => setToast(""), 3000);
+    setTimeout(() => setSuccessModal(null), 1500);
   };
 
   const markAll = async () => {
@@ -216,12 +240,33 @@ export function App() {
                 setPage={setPage}
                 openNewRequest={() => setModal("programHeadNewRequest")}
                 documents={documents}
+                activities={coordinatorDashboard.recentActivities}
+                documentUpdates={coordinatorDashboard.documentUpdates}
               />
             ))}
+
+          {page === "programs" && (
+            <Programs
+              programs={programs}
+              requirements={requirements}
+              token={token}
+              onAddProgram={(created) => {
+                setPrograms((prev) => [...prev, created]);
+                done(`Program "${created.program_name}" added successfully.`);
+              }}
+              onSelectProgram={(program) => {
+                setSelectedProgram(String(program.program_id));
+                setPage("requirements");
+              }}
+            />
+          )}
 
           {page === "requirements" && (
             <Requirements
               requirements={requirements}
+              programs={programs}
+              selectedProgram={selectedProgram}
+              onSelectProgram={setSelectedProgram}
               addedRequirements={addedRequirements}
               openAdd={() => setModal("addRequirement")}
               openRequirement={(index) => {
@@ -250,9 +295,11 @@ export function App() {
                 setSelectedRecord(record);
                 setPage("recordDetail");
               }}
+              requirements={requirements}
               addedRecords={addedRecords}
               addedRequirements={addedRequirements}
               recordOverrides={recordOverrides}
+              token={token}
             />
           )}
 
@@ -343,6 +390,8 @@ export function App() {
           {page === "documents" && (
             <Documents
               documents={documents}
+              users={users}
+              facultyRecords={facultyRecords}
               userRole={currentRole}
               userProgram={user?.program || "Information Technology"}
               openSendFile={() => {
@@ -354,8 +403,25 @@ export function App() {
                 setSelectedDocObj(docObj);
                 setPage("documentDetail");
               }}
-              onRequest={currentRole === "Program Head" ? (newReqData) => {
+              onRequest={currentRole === "Program Head" ? async (newReqData) => {
                 const docName = newReqData.documentName.replace(/\.pdf$/i, "").trim();
+                if (token) {
+                  try {
+                    const createdReq = await createDocumentRequest(
+                      {
+                        documentName: docName,
+                        uploader: newReqData.uploader,
+                        details: `Requested for ${newReqData.date || "upcoming submission"}`,
+                      },
+                      token
+                    );
+                    setRequests((prev) => [createdReq, ...prev]);
+                  } catch (err) {
+                    setToast(err.message || "Failed to create document request.");
+                    setTimeout(() => setToast(""), 3500);
+                    return;
+                  }
+                }
                 const newDoc = {
                   id: Date.now(),
                   name: docName,
@@ -367,8 +433,7 @@ export function App() {
                 };
 
                 setDocuments((prev) => [newDoc, ...prev]);
-                setToast(`Document request for "${docName}" created.`);
-                setTimeout(() => setToast(""), 3000);
+                done(`Document request for "${docName}" created.`);
               } : undefined}
               onUpdateDocument={(updatedDoc) => {
                 setDocuments((prev) =>
@@ -387,14 +452,27 @@ export function App() {
           {page === "facultyRecords" && (
             <FacultyRecords
               facultyRecords={facultyRecords}
-              onAddFaculty={(newFac) =>
-                setFacultyRecords((prev) => [...prev, newFac])
-              }
+              token={token}
+              onAddFaculty={(newFac) => {
+                setFacultyRecords((prev) => [newFac, ...prev]);
+                if (token) {
+                  getAllUsers(token).then((list) => setUsers(list)).catch(() => {});
+                }
+              }}
               onUpdateFaculty={(updatedFac) =>
                 setFacultyRecords((prev) =>
                   prev.map((f) => (f.id === updatedFac.id ? updatedFac : f))
                 )
               }
+              onDeleteFaculty={(deletedId) => {
+                setFacultyRecords((prev) =>
+                  prev.filter((f) => (f.id || f.user_id) !== deletedId)
+                );
+                if (token) {
+                  getAllUsers(token).then((list) => setUsers(list)).catch(() => {});
+                }
+              }}
+              onShowCredentials={(creds) => setRepCredentialsModal(creds)}
               onNotify={(msg) => {
                 setToast(msg);
                 setTimeout(() => setToast(""), 3000);
@@ -421,16 +499,64 @@ export function App() {
                   ? "programDocuments"
                   : "documents"
               }
-              onUpdateDocumentStatus={(updatedDoc) => {
+              onUpdateDocumentStatus={async (updatedDoc) => {
+                const targetDoc =
+                  selectedDocObj ||
+                  documents.find(
+                    (d) => d.id === updatedDoc.id || d.name === updatedDoc.name
+                  );
+                const docId = updatedDoc.id || targetDoc?.id;
+                if (token && docId && updatedDoc.status) {
+                  try {
+                    await updateDocumentStatus(
+                      docId,
+                      {
+                        decision: updatedDoc.status,
+                        comments: updatedDoc.remark || updatedDoc.remarks || "",
+                      },
+                      token
+                    );
+                  } catch (err) {
+                    setToast(err.message || "Failed to update document status.");
+                    setTimeout(() => setToast(""), 3500);
+                    return;
+                  }
+                }
                 setDocuments((prevDocs) =>
                   prevDocs.map((d) =>
-                    d.name === updatedDoc.name || d.id === updatedDoc.id
+                    d.name === updatedDoc.name || (docId && d.id === docId)
                       ? { ...d, ...updatedDoc }
                       : d
                   )
                 );
                 if (selectedDocObj) {
                   setSelectedDocObj((prev) => ({ ...prev, ...updatedDoc }));
+                }
+              }}
+              onResubmitFile={async (docObj, file) => {
+                if (!token) return;
+                try {
+                  const formData = new FormData();
+                  formData.append("file", file);
+                  if (docObj.recordId) formData.append("record_id", docObj.recordId);
+                  formData.append("document_name", docObj.record || docObj.name);
+                  formData.append("requirement", docObj.requirement || "Other Requirements");
+                  const uploaded = await uploadDocument(formData, token);
+                  const freshDocs = await getAllDocuments(token).catch(() => null);
+                  if (freshDocs) {
+                    setDocuments(freshDocs);
+                  } else {
+                    setDocuments((prev) => [uploaded, ...prev]);
+                  }
+                  setSelectedDocObj((prev) => ({
+                    ...prev,
+                    ...uploaded,
+                    status: "For Review",
+                  }));
+                  done(`Revised file "${file.name}" submitted successfully.`);
+                } catch (err) {
+                  setToast(err.message || "Failed to upload revised file.");
+                  setTimeout(() => setToast(""), 3500);
                 }
               }}
             />
@@ -444,12 +570,15 @@ export function App() {
             />
           )}
 
-          {page === "reports" && <Reports />}
+          {page === "reports" && (
+            <Reports requirements={requirements} documents={documents} />
+          )}
           {page === "settings" && (
             <Settings
               role={currentRole}
               user={user}
               token={token}
+              onUpdateUser={updateUser}
               onSaveToast={done}
             />
           )}
@@ -468,17 +597,105 @@ export function App() {
         <div className="toast">
           <i>✓</i>
           <div>
-            <b>Success</b>
+            <b>Notice</b>
             <span>{toast}</span>
           </div>
         </div>
+      )}
+
+      {successModal && (
+        <Modal
+          title={successModal.title || "Saved Successfully"}
+          onClose={() => setSuccessModal(null)}
+          showClose={false}
+          footer={null}
+        >
+          <div style={{ textAlign: "center", padding: "12px 8px 20px" }}>
+            <div
+              style={{
+                width: "52px",
+                height: "52px",
+                borderRadius: "50%",
+                background: "#dcfce7",
+                color: "#15803d",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: "24px",
+                fontWeight: 700,
+                marginBottom: "12px",
+              }}
+            >
+              ✓
+            </div>
+            <p style={{ margin: 0, fontSize: "15px", color: "#334155" }}>
+              {successModal.message}
+            </p>
+          </div>
+        </Modal>
+      )}
+
+      {repCredentialsModal && (
+        <Modal
+          title={`${repCredentialsModal.role || "User"} Account Created`}
+          subtitle="The account has been saved to the database."
+          onClose={() => setRepCredentialsModal(null)}
+          action={() => setRepCredentialsModal(null)}
+          actionLabel="Done"
+        >
+          <div className="approve-summary" style={{ marginBottom: "12px" }}>
+            <div>
+              <span>Name</span>
+              <b>{repCredentialsModal.name}</b>
+            </div>
+            <div>
+              <span>Role</span>
+              <b>{repCredentialsModal.role}</b>
+            </div>
+            <div>
+              <span>Email / Username</span>
+              <b>{repCredentialsModal.email}</b>
+            </div>
+            <div>
+              <span>Default Password</span>
+              <b>{repCredentialsModal.password}</b>
+            </div>
+          </div>
+          <p className="confirmation-note">
+            Share these login credentials with the representative. They can sign in under the{" "}
+            <b>{repCredentialsModal.role}</b> role and change their password in Account Settings.
+          </p>
+        </Modal>
       )}
 
       {modal === "request" && (
         <Modal
           title="Send Document Request"
           onClose={() => setModal(null)}
-          action={() => {
+          action={async () => {
+            const recipientName = (requestRecipient || "").split(" — ")[0].trim();
+            const parentReq = allRequirements[selectedRequirement];
+            if (token) {
+              try {
+                const createdReq = await createDocumentRequest(
+                  {
+                    documentName: requestTargetRecord?.name || requestRequirement,
+                    uploader: recipientName,
+                    details:
+                      requestRemarks.trim() ||
+                      `Please upload ${requestTargetRecord?.name || requestRequirement}.`,
+                    requirement_id: parentReq?.id || null,
+                    record_id: requestTargetRecord?.id || null,
+                  },
+                  token
+                );
+                setRequests((prev) => [createdReq, ...prev]);
+              } catch (err) {
+                setToast(err.message || "Failed to send document request.");
+                setTimeout(() => setToast(""), 3500);
+                return;
+              }
+            }
             if (requestTargetRecord) {
               setRecordOverrides((prev) => ({
                 ...prev,
@@ -495,8 +712,9 @@ export function App() {
                 )
               );
             }
+            setRequestRemarks("");
             done(
-              `Document request sent successfully — ${requestTargetRecord?.name || requestRequirement} was requested from ${requestRecipient.split(" — ")[0]}.`
+              `Document request sent successfully — ${requestTargetRecord?.name || requestRequirement} was requested from ${recipientName || "personnel"}.`
             );
           }}
           actionLabel="Send Request"
@@ -547,11 +765,17 @@ export function App() {
                   value={requestRecipient}
                   onChange={(e) => setRequestRecipient(e.target.value)}
                 >
-                  <option>Rizal Lim — Office Representative</option>
-                  <option>Maria Santos — Program Head</option>
-                  <option>Ramon Castillo — Dean</option>
-                  <option>Ana Reyes — Faculty</option>
-                  <option>Juan Dela Cruz — Faculty</option>
+                  <option value="">Select personnel...</option>
+                  {users
+                    .filter((u) => u.account_status !== "Inactive")
+                    .map((u) => {
+                      const label = `${u.name} — ${u.role}`;
+                      return (
+                        <option key={u.user_id || u.email} value={label}>
+                          {label}
+                        </option>
+                      );
+                    })}
                 </select>
               </div>
             </label>
@@ -628,22 +852,74 @@ export function App() {
           onClose={() => setModal(null)}
           action={async () => {
             if (newReq.name.trim()) {
+              const isOther =
+                newReq.category === "Other" || newReq.category === "Others";
+              const finalCategory = isOther
+                ? (newReq.customCategory || "").trim()
+                : newReq.category;
+
+              if (isOther && !finalCategory) {
+                setToast("Please specify a custom category.");
+                setTimeout(() => setToast(""), 3000);
+                return;
+              }
+
+              const reqPayload = {
+                ...newReq,
+                category: finalCategory,
+                programId:
+                  selectedProgram !== "All"
+                    ? Number(selectedProgram)
+                    : programs[0]?.program_id || null,
+              };
               try {
                 const created = token
-                  ? await addRequirement(newReq, token)
-                  : newReq;
-                setAddedRequirements((x) => [...x, created]);
+                  ? await addRequirement(reqPayload, token)
+                  : reqPayload;
+                if (token) {
+                  setRequirements((x) => [...x, created]);
+                  getAllRequirements(token)
+                    .then((fresh) => setRequirements(fresh))
+                    .catch(() => {});
+                  getCoordinatorDashboard(token)
+                    .then((dash) => setCoordinatorDashboard(dash))
+                    .catch(() => {});
+                } else {
+                  setAddedRequirements((x) => [...x, created]);
+                }
+                setCoordinatorDashboard((prev) => ({
+                  ...prev,
+                  progress: {
+                    ...prev.progress,
+                    totalRequirements: (prev.progress?.totalRequirements || 0) + 1,
+                  },
+                  recentActivities: [
+                    {
+                      name: user?.name && user.name !== "Account" ? user.name : currentRole,
+                      action: "added a COPC requirement",
+                      meta: `${finalCategory} • ${newReq.name.trim()}`,
+                      time: new Date().toLocaleTimeString("en-US", {
+                        hour: "numeric",
+                        minute: "2-digit",
+                      }),
+                      tone: "request",
+                    },
+                    ...(prev.recentActivities || []),
+                  ].slice(0, 8),
+                }));
                 done(`${newReq.name} was created successfully.`, "requirements");
                 setNewReq({
                   name: "",
                   category: "Faculty",
+                  customCategory: "",
                   description: "",
                   responsible: "Program Head",
                   year: "2026–2027",
                 });
               } catch (err) {
+                setModal(null);
                 setToast(err.message || "Failed to create requirement.");
-                setTimeout(() => setToast(""), 3000);
+                setTimeout(() => setToast(""), 3500);
               }
             } else {
               setModal(null);
@@ -665,7 +941,14 @@ export function App() {
               <select
                 value={newReq.category}
                 onChange={(e) =>
-                  setNewReq({ ...newReq, category: e.target.value })
+                  setNewReq({
+                    ...newReq,
+                    category: e.target.value,
+                    customCategory:
+                      e.target.value === "Other" || e.target.value === "Others"
+                        ? newReq.customCategory
+                        : "",
+                  })
                 }
               >
                 {categoryOptions.map((x) => (
@@ -673,6 +956,18 @@ export function App() {
                 ))}
               </select>
             </label>
+            {(newReq.category === "Other" || newReq.category === "Others") && (
+              <label className="full">
+                Specify Category *
+                <input
+                  value={newReq.customCategory}
+                  placeholder="Enter custom category"
+                  onChange={(e) =>
+                    setNewReq({ ...newReq, customCategory: e.target.value })
+                  }
+                />
+              </label>
+            )}
             <label className="full">
               Description *
               <textarea
@@ -697,15 +992,25 @@ export function App() {
               const parentReq = allRequirements[selectedRequirement];
               const recordPayload = {
                 ...newRecord,
+                requirementId: parentReq?.id || null,
                 name: newRecord.name.trim(),
                 responsible:
-                  newRecord.responsible || "Maria Santos - Program Head",
+                  newRecord.responsible ||
+                  (users[0] ? `${users[0].name} - ${users[0].role}` : "Unassigned"),
                 status: "Pending",
                 type: "Required",
               };
               if (token && parentReq?.id) {
                 try {
-                  await addRequirementRecord(parentReq.id, recordPayload, token);
+                  const savedRecord = await addRequirementRecord(parentReq.id, recordPayload, token);
+                  recordPayload.id = savedRecord?.record_id;
+                  setRequirements((prev) =>
+                    prev.map((reqItem) =>
+                      reqItem.id === parentReq.id
+                        ? { ...reqItem, recordCount: (reqItem.recordCount || 0) + 1 }
+                        : reqItem
+                    )
+                  );
                 } catch (err) {
                   setToast(err.message || "Failed to add required record.");
                   setTimeout(() => setToast(""), 3000);
@@ -720,7 +1025,7 @@ export function App() {
               setNewRecord({
                 name: "",
                 description: "",
-                responsible: "Maria Santos - Program Head",
+                responsible: "",
                 type: "Required",
                 status: "Pending",
               });
@@ -747,22 +1052,22 @@ export function App() {
               <div className="record-select-wrapper">
                 <select
                   className="record-form-select"
-                  value={
-                    newRecord.responsible || "Maria Santos - Program Head"
-                  }
+                  value={newRecord.responsible}
                   onChange={(e) =>
                     setNewRecord({ ...newRecord, responsible: e.target.value })
                   }
                 >
-                  <option value="Maria Santos - Program Head">
-                    Maria Santos - Program Head
-                  </option>
-                  <option value="Ana Reyes - Faculty">
-                    Ana Reyes - Faculty
-                  </option>
-                  <option value="Rizal Lim - Office Representative">
-                    Rizal Lim - Office Representative
-                  </option>
+                  <option value="">Select personnel</option>
+                  {users
+                    .filter((u) => u.account_status !== "Inactive")
+                    .map((u) => {
+                      const label = `${u.name} - ${u.role}`;
+                      return (
+                        <option key={u.user_id || u.email} value={label}>
+                          {label}
+                        </option>
+                      );
+                    })}
                 </select>
                 <span className="record-select-arrow" aria-hidden="true">
                   <UiIcon name="chevron-down" />
@@ -931,6 +1236,8 @@ export function App() {
       {modal === "sendFile" && (
         <SendFileModal
           defaultRole={sendFileRole}
+          defaultUploader={user?.name && user.name !== "Account" ? user.name : ""}
+          programs={programs}
           onClose={() => setModal(null)}
           onSendFile={async (newFileData) => {
             if (token && newFileData.file) {
@@ -939,11 +1246,17 @@ export function App() {
                 formData.append("file", newFileData.file);
                 formData.append("document_name", newFileData.documentName || newFileData.name);
                 formData.append("requirement", newFileData.requirement || "Other Requirements");
+                formData.append("program", newFileData.program || "");
                 formData.append("notes", newFileData.notes || "");
                 const uploaded = await uploadDocument(formData, token);
-                setDocuments((prev) => [uploaded, ...prev]);
+                const freshDocs = await getAllDocuments(token).catch(() => null);
+                if (freshDocs) {
+                  setDocuments(freshDocs);
+                } else {
+                  setDocuments((prev) => [uploaded, ...prev]);
+                }
                 done(
-                  `File "${uploaded.name || newFileData.name}" sent successfully to the COPC Coordinator.`,
+                  `File "${uploaded.name || newFileData.name}" sent successfully.`,
                   "documents"
                 );
                 return;
@@ -1010,18 +1323,41 @@ export function App() {
             }
 
             if (finalName) {
+              const cleanSlug = (val) =>
+                String(val || "")
+                  .trim()
+                  .toLowerCase()
+                  .replace(/[^a-z0-9]/g, "");
+              const defaultPassword =
+                cleanSlug(f) && cleanSlug(l)
+                  ? `${cleanSlug(f)}.${cleanSlug(l)}`
+                  : `${cleanSlug(finalName) || "rep"}.user`;
+
               const repPayload = {
                 ...newRep,
                 name: finalName,
                 firstName: f,
                 middleName: m,
                 lastName: l,
+                email: (newRep.email || `${defaultPassword}@msunaawan.edu.ph`).trim().toLowerCase(),
+                password: defaultPassword,
               };
               try {
                 const created = token
                   ? await addRepresentative(repPayload, token)
-                  : repPayload;
+                  : {
+                      ...repPayload,
+                      role: "Office Representative",
+                      credentials: {
+                        email: repPayload.email,
+                        password: defaultPassword,
+                        role: "Office Representative",
+                      },
+                    };
                 setAddedRepresentatives((x) => [created, ...x]);
+                if (token) {
+                  getAllUsers(token).then((list) => setUsers(list)).catch(() => {});
+                }
                 setNewRep({
                   name: "",
                   firstName: "",
@@ -1033,10 +1369,17 @@ export function App() {
                   contact: "",
                   status: "Active",
                 });
-                done("Representative was added successfully.", "representatives");
+                setModal(null);
+                setPage("representatives");
+                setRepCredentialsModal({
+                  name: created.name || finalName,
+                  role: created.credentials?.role || "Office Representative",
+                  email: created.credentials?.email || created.email || repPayload.email,
+                  password: created.credentials?.password || defaultPassword,
+                });
               } catch (err) {
                 setToast(err.message || "Failed to add representative.");
-                setTimeout(() => setToast(""), 3000);
+                setTimeout(() => setToast(""), 3500);
               }
             }
           }}
@@ -1120,6 +1463,7 @@ export function App() {
         <NewRequestModal
           onClose={() => setModal(null)}
           facultyRecords={facultyRecords}
+          users={users}
           onAddFaculty={async (newFac) => {
             try {
               const created = token

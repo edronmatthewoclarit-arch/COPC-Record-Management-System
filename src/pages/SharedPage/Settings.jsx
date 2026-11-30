@@ -1,80 +1,81 @@
-import { useRef, useState } from "react";
-import { updateProfilePhoto, updateUserPassword } from "../../api/UserAuthentication/auth.api";
+import { useEffect, useRef, useState } from "react";
+import { getCurrentUserProfile, updateProfilePhoto, updateUserPassword, updateUserProfile } from "../../api/UserAuthentication/auth.api";
 import PageHead from "../../components/ui/PageHead";
-
-const defaultProfiles = {
-  "COPC Coordinator": {
-    name: "Cathlyn Agua",
-    initials: "CA",
-    roleLabel: "COPC coordinator",
-    email: "cathlyn.agua@msunaawan.edu.ph",
-    contact: "cathlyn.agua@msunaawan.edu.ph",
-  },
-  "Program Head": {
-    name: "Prof. Danilo Gomez",
-    initials: "DG",
-    roleLabel: "Program Head",
-    email: "danilo.gomez@msunaawan.edu.ph",
-    contact: "danilo.gomez@msunaawan.edu.ph",
-  },
-  Dean: {
-    name: "Dr. Ramon Castillo",
-    initials: "RC",
-    roleLabel: "Dean",
-    email: "ramon.castillo@msunaawan.edu.ph",
-    contact: "ramon.castillo@msunaawan.edu.ph",
-  },
-  Faculty: {
-    name: "Maria Santos",
-    initials: "MS",
-    roleLabel: "Faculty",
-    email: "maria.santos@msunaawan.edu.ph",
-    contact: "maria.santos@msunaawan.edu.ph",
-  },
-  "Office Representative": {
-    name: "Rizal Lim",
-    initials: "RL",
-    roleLabel: "Office Representative",
-    email: "rizal.lim@msunaawan.edu.ph",
-    contact: "rizal.lim@msunaawan.edu.ph",
-  },
-};
 
 export function Settings({
   role = "COPC Coordinator",
   user = { name: "Account", initials: "U", email: "" },
   token = "",
+  onUpdateUser,
   onSaveToast,
 }) {
   const photoInputRef = useRef(null);
-  const profile = defaultProfiles[role] || {
-    name: user?.name && user.name !== "Account" ? user.name : "Cathlyn Agua",
-    initials: user?.initials && user.initials !== "U" ? user.initials : "CA",
-    roleLabel: role,
-    email: user?.email || "cathlyn.agua@msunaawan.edu.ph",
-    contact: "cathlyn.agua@msunaawan.edu.ph",
+  const profile = {
+    name: user?.name || "Account",
+    initials: user?.initials || "U",
+    roleLabel: user?.role || role,
+    email: user?.email || "",
+    contact: user?.contact_number || "",
   };
 
-  const [fullName] = useState(
-    user?.name && user.name !== "Account" ? user.name : profile.name
+  const [fullName, setFullName] = useState(profile.name);
+  const [assignedProgram, setAssignedProgram] = useState(
+    user?.program_name || "Bachelor of Science in Information Technology"
   );
-  const [assignedProgram] = useState(
-    "Bachelor of Science in Information Technology"
-  );
-  const [emails, setEmails] = useState([
-    user?.email || profile.email
-  ]);
+  const [emails, setEmails] = useState([profile.email]);
   const [contacts, setContacts] = useState([
-    profile.contact
+    user?.contact_number || ""
   ]);
 
-  const [currentPassword, setCurrentPassword] = useState("**********");
+  useEffect(() => {
+    if (!token) return;
+    let active = true;
+    getCurrentUserProfile(token)
+      .then((fresh) => {
+        if (!active || !fresh) return;
+        setFullName(fresh.name || profile.name);
+        setAssignedProgram(
+          fresh.program_name || "Bachelor of Science in Information Technology"
+        );
+        setEmails([fresh.email || ""]);
+        setContacts([fresh.contact_number || ""]);
+        if (onUpdateUser) {
+          onUpdateUser(fresh);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [token]);
+
+  const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordError, setPasswordError] = useState("");
+  const [profileError, setProfileError] = useState("");
 
-  function handleSaveProfile(e) {
+  async function handleSaveProfile(e) {
     e.preventDefault();
+    setProfileError("");
+    const primaryEmail = emails[0]?.trim() || "";
+    const primaryContact = contacts[0]?.trim() || "";
+
+    if (token && user?.user_id) {
+      try {
+        const res = await updateUserProfile(
+          user.user_id,
+          { email: primaryEmail, contact_number: primaryContact },
+          token
+        );
+        if (onUpdateUser && res.user) {
+          onUpdateUser(res.user);
+        }
+      } catch (err) {
+        setProfileError(err.message || "Failed to save profile changes.");
+        return;
+      }
+    }
     if (onSaveToast) {
       onSaveToast("Profile changes saved.");
     }
@@ -85,10 +86,13 @@ export function Settings({
     if (!file) return;
     if (token && user?.user_id) {
       try {
-        await updateProfilePhoto(user.user_id, file, token);
+        const res = await updateProfilePhoto(user.user_id, file, token);
+        if (onUpdateUser && res.user) {
+          onUpdateUser({ profile_photo: res.user.profile_photo });
+        }
         if (onSaveToast) onSaveToast("Profile photo updated successfully.");
       } catch (err) {
-        setPasswordError(err.message || "Failed to update profile photo.");
+        setProfileError(err.message || "Failed to update profile photo.");
       }
     } else if (onSaveToast) {
       onSaveToast("Profile photo updated.");
@@ -139,7 +143,17 @@ export function Settings({
           <h2>Profile Information</h2>
 
           <div className="profile-row">
-            <div className="avatar large">{profile.initials}</div>
+            <div className="avatar large" style={{ overflow: "hidden" }}>
+              {user?.profile_photo ? (
+                <img
+                  src={`${(import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api").replace(/\/api$/, "")}/${user.profile_photo}`}
+                  alt={fullName}
+                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                />
+              ) : (
+                profile.initials
+              )}
+            </div>
             <div>
               <b>{fullName}</b>
               <span>{profile.roleLabel}</span>
@@ -232,6 +246,12 @@ export function Settings({
                 ))}
               </div>
             </div>
+
+            {profileError && (
+              <p className="login-error" role="alert">
+                {profileError}
+              </p>
+            )}
 
             <div className="save-changes-row">
               <button type="submit" className="btn primary">

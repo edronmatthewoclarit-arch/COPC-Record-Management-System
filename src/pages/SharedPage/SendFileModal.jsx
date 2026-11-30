@@ -7,15 +7,14 @@ export function SendFileModal({
   onSendFile,
   defaultRole = "Faculty",
   defaultUploader = "",
+  programs = [],
 }) {
-  const getDefaultName = () => {
-    if (defaultUploader) return defaultUploader;
-    if (defaultRole === "Dean") return "Dr. Ramon Castillo";
-    if (defaultRole === "Office Representative") return "Engr. Rizal Lim";
-    return "Prof. Ana Reyes";
-  };
+  const getDefaultName = () => defaultUploader || "";
 
   const [documentName, setDocumentName] = useState("");
+  const [program, setProgram] = useState(
+    programs[0]?.program_name || "Bachelor of Science in Information Technology"
+  );
   const [requirement, setRequirement] = useState(
     defaultRole === "Dean"
       ? "Curriculum Information"
@@ -52,6 +51,7 @@ export function SendFileModal({
       documentName: documentName.trim(),
       record: documentName.trim(),
       requirement,
+      program,
       uploader: uploader.trim(),
       role,
       size: fileSize,
@@ -90,6 +90,23 @@ export function SendFileModal({
             />
           </label>
 
+          <label className="full">
+            Program *
+            <select
+              value={program}
+              onChange={(e) => setProgram(e.target.value)}
+            >
+              {(programs.length > 0
+                ? programs
+                : [{ program_id: 1, program_name: "Bachelor of Science in Information Technology" }]
+              ).map((p) => (
+                <option key={p.program_id || p.program_name} value={p.program_name}>
+                  {p.program_name}
+                </option>
+              ))}
+            </select>
+          </label>
+
           <label>
             Requirement / Category *
             <select
@@ -114,10 +131,6 @@ export function SendFileModal({
               value={role}
               onChange={(e) => {
                 setRole(e.target.value);
-                if (e.target.value === "Dean") setUploader("Dr. Ramon Castillo");
-                else if (e.target.value === "Office Representative")
-                  setUploader("Engr. Rizal Lim");
-                else setUploader("Prof. Ana Reyes");
               }}
             >
               <option>Faculty</option>

@@ -12,9 +12,11 @@ export function DocumentDetails({
   parentRequirement,
   userRole = "Program Head",
   onUpdateDocumentStatus,
+  onResubmitFile,
   openApprove,
   openRevision,
 }) {
+  const resubmitInputRef = useRef(null);
   const base =
     passedDoc ||
     documents[index] ||
@@ -236,16 +238,43 @@ export function DocumentDetails({
         </button>
       </div>
 
-      {/* Header Row: Title on Left, Print on Right */}
+      {/* Header Row: Title on Left, Actions on Right */}
       <div className="doc-view-header-row">
         <h1 className="doc-view-title">{docTitle}</h1>
-        <button
-          type="button"
-          className="doc-view-print-btn"
-          onClick={() => window.print()}
-        >
-          Print
-        </button>
+        <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
+          {onResubmitFile &&
+            (currentStatus || "").toLowerCase().includes("revision") && (
+              <>
+                <input
+                  ref={resubmitInputRef}
+                  type="file"
+                  accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
+                  style={{ display: "none" }}
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    await onResubmitFile(initialDoc, file);
+                    setCurrentStatus("For Review");
+                    e.target.value = "";
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={() => resubmitInputRef.current?.click()}
+                >
+                  Upload Revised File
+                </button>
+              </>
+            )}
+          <button
+            type="button"
+            className="doc-view-print-btn"
+            onClick={() => window.print()}
+          >
+            Print
+          </button>
+        </div>
       </div>
 
       {/* Main Content Layout */}

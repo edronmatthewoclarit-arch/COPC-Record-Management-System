@@ -7,6 +7,7 @@ export function NewRequestModal({
   onClose,
   onSubmit,
   facultyRecords = [],
+  users = [],
   onAddFaculty,
 }) {
   const [activeTab, setActiveTab] = useState("request"); // "request" | "faculty"
@@ -269,15 +270,13 @@ export function NewRequestModal({
                     ))}
                   </optgroup>
                   <optgroup label="Other Personnel">
-                    <option value="Rizal Lim">
-                      Rizal Lim — Office Representative
-                    </option>
-                    <option value="Maria Santos">
-                      Maria Santos — Program Head
-                    </option>
-                    <option value="Dr. Ramon Castillo">
-                      Dr. Ramon Castillo — Dean
-                    </option>
+                    {users
+                      .filter((u) => u.role !== "Faculty" && u.account_status !== "Inactive")
+                      .map((u) => (
+                        <option key={u.user_id || u.email} value={u.name}>
+                          {u.name} — {u.role}
+                        </option>
+                      ))}
                   </optgroup>
                   <optgroup label="Actions">
                     <option value="__add_new__">＋ Add New Faculty Member...</option>

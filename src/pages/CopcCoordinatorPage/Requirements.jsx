@@ -11,6 +11,9 @@ import UiIcon from "../../components/ui/UiIcon";
 
 export function Requirements({
   requirements = initialRequirements,
+  programs = [],
+  selectedProgram = "All",
+  onSelectProgram,
   openRequirement,
   openAdd,
   addedRequirements,
@@ -27,11 +30,19 @@ export function Requirements({
   const enriched = [
     ...requirements.map((r, i) => {
       const records = recordsByRequirement[r.name] || [];
-      const calculatedStatus = records.some((x) => x.status === "For Revision")
-        ? "For Revision"
-        : records.some((x) => x.status !== "Approved")
-          ? "Pending"
-          : "Approved";
+      let calculatedStatus = "Pending";
+      if (typeof r.recordCount === "number") {
+        calculatedStatus =
+          r.recordCount > 0 && (r.approvedCount || 0) >= r.recordCount
+            ? "Approved"
+            : "Pending";
+      } else if (records.length > 0) {
+        calculatedStatus = records.some((x) => x.status === "For Revision")
+          ? "For Revision"
+          : records.some((x) => x.status !== "Approved")
+            ? "Pending"
+            : "Approved";
+      }
       return {
         ...r,
         status: r.status || calculatedStatus,
@@ -61,6 +72,10 @@ export function Requirements({
     );
 
   const filtered = enriched.filter((r) => {
+    const matchesProgram =
+      selectedProgram === "All" ||
+      !r.programId ||
+      String(r.programId) === String(selectedProgram);
     const haystack =
       `${r.name} ${r.uploader} ${r.reviser} ${r.category}`.toLowerCase();
     const selectedCategories = filters.filter((x) =>
@@ -68,6 +83,7 @@ export function Requirements({
     );
     const roles = filters.filter((x) => roleOptions.includes(x));
     return (
+      matchesProgram &&
       haystack.includes(query.toLowerCase()) &&
       (!selectedCategories.length || selectedCategories.includes(r.category)) &&
       (!roles.length || roles.includes(r.role))
@@ -107,9 +123,40 @@ export function Requirements({
     ? Math.round((approvedCount / totalCount) * 100)
     : 0;
 
+  const activeProgramName =
+    selectedProgram !== "All"
+      ? programs.find((p) => String(p.program_id) === String(selectedProgram))?.program_name
+      : "All Academic Programs";
+
   return (
     <>
-      <PageHead title="Program Requirements" />
+      <PageHead
+        title="Program Requirements"
+        subtitle={`${activeProgramName || "Bachelor of Science in Information Technology"} • SARM/SARP Requirements`}
+        action={
+          programs.length > 0 && onSelectProgram ? (
+            <select
+              value={selectedProgram}
+              onChange={(e) => onSelectProgram(e.target.value)}
+              aria-label="Select Academic Program"
+              style={{
+                padding: "8px 12px",
+                borderRadius: "8px",
+                border: "1px solid #cbd5e1",
+                background: "#fff",
+                fontSize: "13px",
+              }}
+            >
+              <option value="All">All Programs</option>
+              {programs.map((p) => (
+                <option key={p.program_id} value={String(p.program_id)}>
+                  {p.program_name}
+                </option>
+              ))}
+            </select>
+          ) : null
+        }
+      />
 
       <section className="card requirement-summary">
         <div

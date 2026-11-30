@@ -43,9 +43,21 @@ export const updateFacultyRecord = async (id, data, token) => {
   }
 };
 
+export const deleteFacultyRecord = async (id, token) => {
+  try {
+    const response = await axios.delete(`${BASE_URL}/faculty/${id}`, getAuthHeaders(token));
+    return response.data;
+  } catch (error) {
+    const message = error.response?.data?.error || error.message;
+    console.error(`Error deleting faculty record with ID ${id}:`, message);
+    throw new Error(message);
+  }
+};
+
 export default {
   initialFacultyRecords,
   getFacultyRecords,
   addFacultyRecord,
   updateFacultyRecord,
+  deleteFacultyRecord,
 };

@@ -30,8 +30,8 @@ export const loginUser = async ({ email, password, role }) => {
     if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       throw new Error("Enter a valid email address.");
     }
-    if (!password || password.length < 8) {
-      throw new Error("Password must contain at least 8 characters.");
+    if (!password || !password.trim()) {
+      throw new Error("Enter your password.");
     }
 
     const response = await axios.post(`${BASE_URL}/auth/login`, {
@@ -129,10 +129,57 @@ export const updateUserPassword = async (userId, { currentPassword, newPassword 
   }
 };
 
+export const updateUserProfile = async (userId, { email, contact_number }, token) => {
+  try {
+    const response = await axios.patch(
+      `${BASE_URL}/users/${userId}/profile`,
+      { email, contact_number },
+      {
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          "Content-Type": "application/json",
+        },
+      }
+    );
+    return response.data;
+  } catch (error) {
+    const message = error.response?.data?.error || error.message;
+    throw new Error(message);
+  }
+};
+
+export const getAllUsers = async (token) => {
+  try {
+    const response = await axios.get(`${BASE_URL}/users`, {
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        "Content-Type": "application/json",
+      },
+    });
+    return Array.isArray(response.data) ? response.data : [];
+  } catch (error) {
+    console.error("Error fetching users:", error.response?.data?.error || error.message);
+    throw error;
+  }
+};
+
+export const getCurrentUserProfile = async (token) => {
+  const response = await axios.get(`${BASE_URL}/auth/me`, {
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      "Content-Type": "application/json",
+    },
+  });
+  return response.data;
+};
+
 export default {
   ROLES,
   loginUser,
   logoutUser,
+  getAllUsers,
+  getCurrentUserProfile,
   updateProfilePhoto,
   updateUserPassword,
+  updateUserProfile,
 };

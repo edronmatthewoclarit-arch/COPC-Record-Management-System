@@ -8,7 +8,10 @@ import Modal from "../../components/ui/Modal";
 
 export function Documents({
   documents = [],
+  users = [],
+  facultyRecords = [],
   openDocument,
+  openSendFile,
   userRole = "Program Head",
   userProgram = "Information Technology",
   onRequest,
@@ -35,7 +38,7 @@ export function Documents({
   const [sortOrder, setSortOrder] = useState("Latest Upload");
   const [requestModalOpen, setRequestModalOpen] = useState(false);
   const [requestDocName, setRequestDocName] = useState("");
-  const [requestUploader, setRequestUploader] = useState("Maria Santos - Faculty");
+  const [requestUploader, setRequestUploader] = useState("");
   const [requestDate, setRequestDate] = useState("November 13, 2026");
   const [requestError, setRequestError] = useState("");
   const datePickerRef = useRef(null);
@@ -363,7 +366,18 @@ export function Documents({
               >
                 Request
               </button>
-            ) : isDean || isContributorRole ? null : (
+            ) : isDean || isContributorRole ? (
+              openSendFile ? (
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={openSendFile}
+                >
+                  <UiIcon name="upload" />
+                  <span>Send Document</span>
+                </button>
+              ) : null
+            ) : (
               <button
                 type="button"
                 className="doc-outlined-btn"
@@ -524,10 +538,30 @@ export function Documents({
                     value={requestUploader}
                     onChange={(e) => setRequestUploader(e.target.value)}
                   >
-                    <option value="Maria Santos - Faculty">Maria Santos - Faculty</option>
-                    <option value="Ana Reyes - Faculty">Ana Reyes - Faculty</option>
-                    <option value="Juan Dela Cruz - Faculty">Juan Dela Cruz - Faculty</option>
-                    <option value="Rizal Lim - Office Representative">Rizal Lim - Office Representative</option>
+                    {(() => {
+                      const facultyList =
+                        facultyRecords.length > 0
+                          ? facultyRecords.filter((f) => (f.status || "Active") !== "Inactive")
+                          : users.filter(
+                              (u) => u.role === "Faculty" && u.account_status !== "Inactive"
+                            );
+                      if (facultyList.length === 0) {
+                        return <option value="">No faculty accounts found</option>;
+                      }
+                      return (
+                        <>
+                          <option value="">Select faculty</option>
+                          {facultyList.map((f) => {
+                            const label = `${f.name} - ${f.position || "Faculty"}`;
+                            return (
+                              <option key={f.id || f.user_id || f.email} value={f.name}>
+                                {label}
+                              </option>
+                            );
+                          })}
+                        </>
+                      );
+                    })()}
                   </select>
                   <span className="record-select-arrow" aria-hidden="true">
                     <UiIcon name="chevron-down" />

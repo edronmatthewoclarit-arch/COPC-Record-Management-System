@@ -23,6 +23,7 @@ async function ensureSchema() {
     `ALTER TABLE copc_schema.documents ADD COLUMN IF NOT EXISTS document_name VARCHAR(255);`,
     `ALTER TABLE copc_schema.documents ADD COLUMN IF NOT EXISTS notes TEXT;`,
     `ALTER TABLE copc_schema.documents ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;`,
+    `ALTER TABLE copc_schema.documents ALTER COLUMN file_type TYPE VARCHAR(150);`,
     `ALTER TABLE copc_schema.document_requests ALTER COLUMN requirement_id DROP NOT NULL;`,
     `ALTER TABLE copc_schema.document_requests ADD COLUMN IF NOT EXISTS document_name VARCHAR(255);`,
     `ALTER TABLE copc_schema.document_requests ADD COLUMN IF NOT EXISTS assigned_to_name VARCHAR(150);`,

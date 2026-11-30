@@ -143,6 +143,7 @@ const uploadDocument = async (req, res) => {
     }
 
     const normalizedPath = req.file.path.replace(/\\/g, '/');
+    const safeFileType = (req.file.mimetype || 'application/octet-stream').slice(0, 50);
     const query = `
       INSERT INTO copc_schema.documents
       (record_id, uploaded_by, previous_version_id, document_name, notes, file_name, file_path, file_type, file_size_bytes, version_number, status)
@@ -157,56 +158,59 @@ const uploadDocument = async (req, res) => {
       notes || null,
       req.file.originalname,
       normalizedPath,
-      req.file.mimetype,
+      safeFileType,
       req.file.size,
       versionNumber,
       'For Review',
     ];
 
     const result = await pool.query(query, values);
-
     const createdDoc = result.rows[0];
 
-    await pool.query(
-      `INSERT INTO copc_schema.activity_logs (user_id, action, description, related_document_id)
-       VALUES ($1, $2, $3, $4);`,
-      [
-        uploadedBy,
-        versionNumber > 1 ? 'uploaded a revised document' : 'uploaded a document',
-        documentName,
-        createdDoc.document_id,
-      ]
-    );
-
-    // Automatically notify Program Head (for Faculty uploads) and COPC Coordinator
-    const notifyRoles =
-      uploaderRole === 'Faculty'
-        ? ['Program Head', 'COPC Coordinator']
-        : ['COPC Coordinator'];
-    const recipients = await pool.query(
-      `SELECT user_id FROM copc_schema.users
-       WHERE role = ANY($1) AND account_status = 'Active' AND user_id <> $2;`,
-      [notifyRoles, uploadedBy]
-    );
-
-    for (const recipient of recipients.rows) {
+    try {
       await pool.query(
-        `INSERT INTO copc_schema.notifications
-          (user_id, title, message, notification_type, related_document_id)
-         VALUES ($1, $2, $3, 'New Submission', $4);`,
+        `INSERT INTO copc_schema.activity_logs (user_id, action, description, related_document_id)
+         VALUES ($1, $2, $3, $4);`,
         [
-          recipient.user_id,
-          versionNumber > 1 ? 'Revised Document Submitted' : 'New Document Submission',
-          `${req.user?.name || 'A user'} uploaded ${documentName} (v${versionNumber}).`,
+          uploadedBy,
+          versionNumber > 1 ? 'uploaded a revised document' : 'uploaded a document',
+          documentName,
           createdDoc.document_id,
         ]
       );
+
+      // Automatically notify Program Head (for Faculty uploads) and COPC Coordinator
+      const notifyRoles =
+        uploaderRole === 'Faculty'
+          ? ['Program Head', 'COPC Coordinator']
+          : ['COPC Coordinator'];
+      const recipients = await pool.query(
+        `SELECT user_id FROM copc_schema.users
+         WHERE role = ANY($1) AND account_status = 'Active' AND user_id <> $2;`,
+        [notifyRoles, uploadedBy]
+      );
+
+      for (const recipient of recipients.rows) {
+        await pool.query(
+          `INSERT INTO copc_schema.notifications
+            (user_id, title, message, notification_type, related_document_id)
+           VALUES ($1, $2, $3, 'New Submission', $4);`,
+          [
+            recipient.user_id,
+            versionNumber > 1 ? 'Revised Document Submitted' : 'New Document Submission',
+            `${req.user?.name || 'A user'} uploaded ${documentName} (v${versionNumber}).`,
+            createdDoc.document_id,
+          ]
+        );
+      }
+    } catch (sideEffectErr) {
+      console.warn('Upload post-processing warning:', sideEffectErr.message);
     }
 
     res.status(201).json({ message: 'Document uploaded successfully', document: createdDoc });
   } catch (err) {
-    console.error(err.message);
-    res.status(500).json({ error: 'Server error while uploading document.' });
+    console.error('Upload error:', err.message);
+    res.status(500).json({ error: err.message || 'Server error while uploading document.' });
   }
 };
 

@@ -4,12 +4,42 @@ const VALID_REQUEST_STATUSES = ['Open', 'Submitted', 'Completed', 'Cancelled'];
 
 /**
  * GET /api/requests
- * List all document requests with requester and assignee info.
+ * List document requests filtered by the logged-in user's role:
+ * - Faculty: sees requests assigned to them from Program Head
+ * - Office Representative: sees requests assigned to them from COPC Coordinator
+ * - Dean: sees requests assigned to them
+ * - Program Head: sees requests they sent OR requests assigned to them
+ * - COPC Coordinator: sees requests they sent
  */
-const getAllRequests = async (_req, res) => {
+const getAllRequests = async (req, res) => {
   try {
-    const result = await pool.query(`
-      SELECT
+    const userId = req.user?.user_id;
+    const userRole = req.user?.role;
+    const userName = req.user?.name || '';
+
+    let whereClause = '';
+    const params = [];
+
+    if (userRole === 'Faculty') {
+      whereClause = `WHERE (dr.assigned_to = $1 OR LOWER(COALESCE(dr.assigned_to_name, '')) = LOWER($2))
+                     AND req_user.role = 'Program Head'`;
+      params.push(userId, userName);
+    } else if (userRole === 'Office Representative') {
+      whereClause = `WHERE (dr.assigned_to = $1 OR LOWER(COALESCE(dr.assigned_to_name, '')) = LOWER($2))
+                     AND req_user.role = 'COPC Coordinator'`;
+      params.push(userId, userName);
+    } else if (userRole === 'Dean') {
+      whereClause = `WHERE (dr.assigned_to = $1 OR LOWER(COALESCE(dr.assigned_to_name, '')) = LOWER($2))`;
+      params.push(userId, userName);
+    } else if (userRole === 'Program Head') {
+      whereClause = `WHERE dr.requested_by = $1
+                     OR dr.assigned_to = $1
+                     OR LOWER(COALESCE(dr.assigned_to_name, '')) = LOWER($2)`;
+      params.push(userId, userName);
+    }
+
+    const result = await pool.query(
+      `SELECT
         dr.request_id AS id,
         dr.request_id,
         dr.requirement_id,
@@ -17,6 +47,7 @@ const getAllRequests = async (_req, res) => {
         COALESCE(dr.document_name, rr.record_name, r.requirement_name, 'Document Request') AS document_name,
         dr.requested_by,
         req_user.name AS requested_by_name,
+        req_user.role AS requested_by_role,
         dr.assigned_to,
         COALESCE(ass_user.name, dr.assigned_to_name, 'Unassigned') AS uploader,
         COALESCE(ass_user.position, ass_user.role, 'Faculty') AS role,
@@ -30,8 +61,10 @@ const getAllRequests = async (_req, res) => {
       LEFT JOIN copc_schema.requirement_records rr ON rr.record_id = dr.record_id
       LEFT JOIN copc_schema.users req_user ON req_user.user_id = dr.requested_by
       LEFT JOIN copc_schema.users ass_user ON ass_user.user_id = dr.assigned_to
-      ORDER BY dr.created_at DESC;
-    `);
+      ${whereClause}
+      ORDER BY dr.created_at DESC;`,
+      params
+    );
     res.json(result.rows);
   } catch (err) {
     console.error(err.message);
@@ -94,14 +127,29 @@ const createRequest = async (req, res) => {
       return res.status(400).json({ error: 'document_name or requirement_id is required.' });
     }
 
+    let targetRole = null;
     if (!assignedTo && assignedToName) {
       const userMatch = await pool.query(
-        'SELECT user_id FROM copc_schema.users WHERE LOWER(name) = LOWER($1) LIMIT 1;',
+        'SELECT user_id, role FROM copc_schema.users WHERE LOWER(name) = LOWER($1) LIMIT 1;',
         [assignedToName]
       );
       if (userMatch.rows.length > 0) {
         assignedTo = userMatch.rows[0].user_id;
+        targetRole = userMatch.rows[0].role;
       }
+    } else if (assignedTo) {
+      const userMatch = await pool.query(
+        'SELECT role FROM copc_schema.users WHERE user_id = $1 LIMIT 1;',
+        [assignedTo]
+      );
+      targetRole = userMatch.rows[0]?.role || null;
+    }
+
+    // Restriction: COPC Coordinator cannot request directly from Faculty
+    if (req.user?.role === 'COPC Coordinator' && targetRole === 'Faculty') {
+      return res.status(403).json({
+        error: 'COPC Coordinator cannot send requests directly to Faculty. Please request through the Program Head or Office Representative.',
+      });
     }
 
     const result = await pool.query(

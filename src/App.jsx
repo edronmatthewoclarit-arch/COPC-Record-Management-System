@@ -115,6 +115,10 @@ export function App() {
 
   useEffect(() => {
     if (!logged || !token) return;
+    getNotifications(token)
+      .then((list) => setNotices(list))
+      .catch(() => {});
+
     if (page === "dashboard") {
       getCoordinatorDashboard(token)
         .then((dash) => setCoordinatorDashboard(dash))
@@ -122,6 +126,10 @@ export function App() {
     } else if (page === "requests") {
       getMyRequests(token)
         .then((list) => setRequests(list))
+        .catch(() => {});
+    } else if (page === "documents") {
+      getAllDocuments(token)
+        .then((list) => setDocuments(list))
         .catch(() => {});
     }
   }, [logged, token, page]);
@@ -221,6 +229,30 @@ export function App() {
     <div className="app">
       <Header
         role={currentRole}
+        user={user}
+        notices={notices}
+        notify={notify}
+        onNotify={() => setNotify((prev) => !prev)}
+        markAll={markAll}
+        openNotice={(notice) => {
+          openNotice(notice);
+          if (notice.related_document_id) {
+            const idx = documents.findIndex((d) => d.id === notice.related_document_id);
+            if (idx !== -1) {
+              setSelectedDocument(idx);
+              setSelectedDocObj(documents[idx]);
+              setPage("documentDetail");
+            } else {
+              setPage("documents");
+            }
+          } else if (notice.related_request_id) {
+            setPage("requests");
+          }
+        }}
+        viewAll={() => {
+          setNotify(false);
+          setPage("notifications");
+        }}
         onLogout={() => {
           logout();
           setPage("dashboard");
@@ -767,7 +799,14 @@ export function App() {
                 >
                   <option value="">Select personnel...</option>
                   {users
-                    .filter((u) => u.account_status !== "Inactive")
+                    .filter(
+                      (u) =>
+                        u.account_status !== "Inactive" &&
+                        (currentRole !== "COPC Coordinator" ||
+                          u.role === "Program Head" ||
+                          u.role === "Office Representative" ||
+                          u.role === "Dean")
+                    )
                     .map((u) => {
                       const label = `${u.name} — ${u.role}`;
                       return (
@@ -1059,7 +1098,14 @@ export function App() {
                 >
                   <option value="">Select personnel</option>
                   {users
-                    .filter((u) => u.account_status !== "Inactive")
+                    .filter(
+                      (u) =>
+                        u.account_status !== "Inactive" &&
+                        (currentRole !== "COPC Coordinator" ||
+                          u.role === "Program Head" ||
+                          u.role === "Office Representative" ||
+                          u.role === "Dean")
+                    )
                     .map((u) => {
                       const label = `${u.name} - ${u.role}`;
                       return (

@@ -1,6 +1,11 @@
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
+import mammoth from "mammoth";
 import { initialDocuments } from "../../api/CopcViewAPI/document.api";
 import Modal from "../../components/ui/Modal";
+
+const SERVER_BASE = (
+  import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api"
+).replace(/\/api$/, "");
 
 export function DocumentDetails({
   index = 0,
@@ -24,38 +29,90 @@ export function DocumentDetails({
     initialDocuments[0];
 
   const formatFileName = (name) => {
-    if (!name) return "Faculty_Profile_BSIT_2026.pdf";
-    if (name.toLowerCase().endsWith(".pdf")) return name;
-    return `${name.replace(/\s+/g, "_")}_BSIT_2026.pdf`;
+    if (!name) return "Document.pdf";
+    if (/\.[a-z0-9]{2,5}$/i.test(name)) return name;
+    return `${name.replace(/\s+/g, "_")}.pdf`;
   };
 
   const initialDoc = record
     ? {
+        id: record.id,
+        recordId: record.recordId || record.id,
         name: record.file || formatFileName(record.name),
-        size: record.size || "1.6 mb",
-        requirement: parentRequirement || "Faculty Information",
-        record: record.name || "Faculty Profile",
-        uploader: record.assigned || record.uploader || "Maria Santos",
+        filePath: record.filePath || null,
+        fileType: record.fileType || "",
+        size: record.size || "—",
+        requirement: parentRequirement || "COPC Requirement",
+        record: record.name || "Compliance Record",
+        uploader: record.assigned || record.uploader || "—",
         role: record.role || "Faculty",
-        date: record.updated ? record.updated.split(" • ")[0] : "October 20, 2026",
-        time: record.updated ? record.updated.split(" • ")[1] || "9:50am" : "9:50am",
-        version: record.version || "v2",
+        date: record.updated ? record.updated.split(" • ")[0] : "—",
+        time: record.updated ? record.updated.split(" • ")[1] || "" : "",
+        version: record.version || "v1",
         status: record.status || "For Review",
         remark: record.remark || "",
       }
     : {
-        name: base?.name ? formatFileName(base.name) : "Faculty_Information_BSIT_2026.pdf",
-        size: base?.size || "1.6 mb",
-        requirement: base?.requirement || parentRequirement || "Faculty Information",
-        record: base?.record || base?.name?.replace(/\.pdf$/i, "").replace(/_/g, " ") || "Faculty Profile",
-        uploader: base?.uploader || "Maria Santos",
+        id: base?.id,
+        recordId: base?.recordId,
+        name: base?.name ? formatFileName(base.name) : "Document.pdf",
+        filePath: base?.filePath || null,
+        fileType: base?.fileType || "",
+        size: base?.size || "—",
+        requirement: base?.requirement || parentRequirement || "COPC Requirement",
+        record: base?.record || base?.name?.replace(/\.[^.]+$/, "").replace(/_/g, " ") || "Document",
+        uploader: base?.uploader || "—",
         role: base?.role || "Faculty",
-        date: base?.date || "October 20, 2026",
-        time: base?.time || "9:50am",
-        version: base?.version || "v2",
+        date: base?.date || "—",
+        time: base?.time || "",
+        version: base?.version || "v1",
         status: base?.status || "For Review",
         remark: base?.remark || "",
       };
+
+  const fileUrl = initialDoc.filePath
+    ? `${SERVER_BASE}/${String(initialDoc.filePath).replace(/^\.?\//, "")}`
+    : null;
+  const extMatch = (initialDoc.name || "").match(/\.([a-z0-9]+)$/i);
+  const fileExt = (extMatch ? extMatch[1] : "PDF").toUpperCase();
+  const isPdf = fileExt === "PDF" || (initialDoc.fileType || "").includes("pdf");
+  const isImage = ["JPG", "JPEG", "PNG", "WEBP"].includes(fileExt) || (initialDoc.fileType || "").startsWith("image/");
+  const isDocx = fileExt === "DOCX";
+
+  const [docxHtml, setDocxHtml] = useState("");
+  const [docxLoading, setDocxLoading] = useState(false);
+  const [docxError, setDocxError] = useState("");
+
+  useEffect(() => {
+    if (!fileUrl || !isDocx) {
+      setDocxHtml("");
+      setDocxError("");
+      return;
+    }
+    let active = true;
+    setDocxLoading(true);
+    setDocxError("");
+    fetch(fileUrl)
+      .then((res) => {
+        if (!res.ok) throw new Error("Unable to fetch document file.");
+        return res.arrayBuffer();
+      })
+      .then((arrayBuffer) => mammoth.convertToHtml({ arrayBuffer }))
+      .then((result) => {
+        if (!active) return;
+        setDocxHtml(result.value || "<p>(Empty document)</p>");
+      })
+      .catch((err) => {
+        if (!active) return;
+        setDocxError(err.message || "Unable to preview DOCX file.");
+      })
+      .finally(() => {
+        if (active) setDocxLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [fileUrl, isDocx]);
 
   const [currentStatus, setCurrentStatus] = useState(initialDoc.status);
   const [remarks, setRemarks] = useState(initialDoc.remark || "");
@@ -283,26 +340,81 @@ export function DocumentDetails({
         <div className="doc-view-left-col">
           <div className="doc-view-file-bar">
             <div className="doc-view-file-badge">
-              <span className="doc-view-pdf-tag">PDF</span>
+              <span className="doc-view-pdf-tag">{fileExt}</span>
               <span className="doc-view-file-name">{initialDoc.name}</span>
             </div>
-            <span className="doc-view-preview-label">Preview</span>
+            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+              <span className="doc-view-preview-label">Preview</span>
+              {fileUrl && (
+                <a
+                  href={fileUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  download={initialDoc.name}
+                  className="btn secondary small"
+                  style={{ textDecoration: "none", padding: "4px 10px", fontSize: "12px" }}
+                >
+                  Download
+                </a>
+              )}
+            </div>
           </div>
 
-          <div className="doc-view-paper">
-            <div className="doc-view-paper-header">
-              <p className="doc-view-paper-school">
-                Mindanao State<br />
-                University at<br />
-                Naawan
-              </p>
-              <p className="doc-view-paper-college">College of Information Technology</p>
-            </div>
-
-            <div className="doc-view-paper-body">
-              <h2 className="doc-view-paper-title">Faculty Profile</h2>
-              <p className="doc-view-paper-ay">Academic Year 2027-2027</p>
-            </div>
+          <div
+            className="doc-view-paper"
+            style={{
+              padding: isPdf ? "0" : "24px",
+              overflow: "auto",
+              minHeight: "560px",
+              maxHeight: "760px",
+              textAlign: "left",
+            }}
+          >
+            {fileUrl && isPdf ? (
+              <iframe
+                src={fileUrl}
+                title={initialDoc.name}
+                style={{ width: "100%", height: "680px", border: "none", display: "block" }}
+              />
+            ) : fileUrl && isImage ? (
+              <img
+                src={fileUrl}
+                alt={initialDoc.name}
+                style={{ maxWidth: "100%", height: "auto", display: "block", margin: "0 auto", borderRadius: "6px" }}
+              />
+            ) : fileUrl && isDocx ? (
+              docxLoading ? (
+                <p style={{ textAlign: "center", color: "#64748b", padding: "40px 0" }}>
+                  Loading DOCX preview...
+                </p>
+              ) : docxError ? (
+                <div style={{ textAlign: "center", padding: "40px 16px" }}>
+                  <p style={{ color: "#b91c1c", marginBottom: "12px" }}>{docxError}</p>
+                  <a href={fileUrl} target="_blank" rel="noreferrer" download={initialDoc.name} className="btn primary">
+                    Download {initialDoc.name}
+                  </a>
+                </div>
+              ) : (
+                <div
+                  className="docx-preview-content"
+                  style={{ fontSize: "14px", lineHeight: 1.65, color: "#1e293b" }}
+                  dangerouslySetInnerHTML={{ __html: docxHtml }}
+                />
+              )
+            ) : fileUrl ? (
+              <div style={{ textAlign: "center", padding: "48px 16px" }}>
+                <p style={{ color: "#475569", marginBottom: "14px" }}>
+                  Preview is not directly supported for <b>.{fileExt.toLowerCase()}</b> files.
+                </p>
+                <a href={fileUrl} target="_blank" rel="noreferrer" download={initialDoc.name} className="btn primary">
+                  Download / Open File
+                </a>
+              </div>
+            ) : (
+              <div style={{ textAlign: "center", padding: "48px 16px", color: "#64748b" }}>
+                No uploaded file attached to this record yet.
+              </div>
+            )}
           </div>
         </div>
 

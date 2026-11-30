@@ -22,6 +22,7 @@ export function SendFileModal({
         ? "Facilities"
         : "Faculty Information"
   );
+  const [customRequirement, setCustomRequirement] = useState("");
   const [uploader, setUploader] = useState(getDefaultName());
   const [role, setRole] = useState(defaultRole);
   const [file, setFile] = useState(null);
@@ -38,6 +39,14 @@ export function SendFileModal({
       setError("Please specify the uploader name.");
       return;
     }
+    const finalRequirement =
+      requirement === "Other Requirements"
+        ? customRequirement.trim()
+        : requirement;
+    if (requirement === "Other Requirements" && !finalRequirement) {
+      setError("Please specify the requirement name.");
+      return;
+    }
 
     const fileName = file
       ? file.name
@@ -50,7 +59,7 @@ export function SendFileModal({
       name: fileName,
       documentName: documentName.trim(),
       record: documentName.trim(),
-      requirement,
+      requirement: finalRequirement,
       program,
       uploader: uploader.trim(),
       role,
@@ -111,7 +120,12 @@ export function SendFileModal({
             Requirement / Category *
             <select
               value={requirement}
-              onChange={(e) => setRequirement(e.target.value)}
+              onChange={(e) => {
+                setRequirement(e.target.value);
+                if (e.target.value !== "Other Requirements") {
+                  setCustomRequirement("");
+                }
+              }}
             >
               <option>Faculty Information</option>
               <option>Syllabi</option>
@@ -124,6 +138,21 @@ export function SendFileModal({
               <option>Other Requirements</option>
             </select>
           </label>
+
+          {requirement === "Other Requirements" && (
+            <label className="full">
+              Specify Requirement *
+              <input
+                type="text"
+                value={customRequirement}
+                placeholder="Enter custom requirement"
+                onChange={(e) => {
+                  setCustomRequirement(e.target.value);
+                  if (error) setError("");
+                }}
+              />
+            </label>
+          )}
 
           <label>
             Sender Role *

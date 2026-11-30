@@ -93,10 +93,15 @@ export function Documents({
 
   // Scope documents by academic program and user role
   const scopedDocuments = documents.filter((d) => {
+    const docProg = (d.program || "").toLowerCase();
+    const usrProg = (userProgram || "").toLowerCase();
     const matchesProgram =
-      !d.program ||
-      !userProgram ||
-      d.program.toLowerCase() === userProgram.toLowerCase();
+      isCoordinator ||
+      !docProg ||
+      !usrProg ||
+      docProg === usrProg ||
+      docProg.includes(usrProg) ||
+      usrProg.includes(docProg);
     if (!matchesProgram) return false;
 
     if (isCoordinator || isProgramHead || isDean) {

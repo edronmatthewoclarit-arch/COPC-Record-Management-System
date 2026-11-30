@@ -16,16 +16,27 @@ export { initialFacultyRecords } from "./faculty.api";
 function normalizeRequest(r) {
   const created = r.created_at ? new Date(r.created_at) : null;
   const updated = r.updated_at ? new Date(r.updated_at) : created;
+  const rawStatus = r.status || "Open";
+  const displayStatus =
+    rawStatus === "Open" || rawStatus === "Requested"
+      ? "Pending"
+      : rawStatus === "Completed"
+        ? "Submitted"
+        : rawStatus;
+
   return {
     id: r.request_id ?? r.id,
+    recordId: r.record_id ?? null,
+    requirementId: r.requirement_id ?? null,
     documentName: r.document_name ?? r.documentName ?? r.name,
     name: r.document_name ?? r.documentName ?? r.name,
+    requestedBy: r.requested_by_name ?? "COPC Coordinator",
     uploader: r.uploader ?? "Unassigned",
-    role: r.role ?? "Faculty",
+    role: r.requested_by_role ?? r.role ?? "COPC Coordinator",
     dateRequested: created
       ? created.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
       : r.dateRequested || "—",
-    status: r.status === "Open" ? "Requested" : r.status || "Requested",
+    status: displayStatus,
     lastActivity: updated
       ? updated.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
       : r.lastActivity || "Just now",

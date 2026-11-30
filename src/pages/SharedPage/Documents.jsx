@@ -150,7 +150,34 @@ export function Documents({
   ];
 
   // Scope documents by academic program and user role
-  const scopedDocuments = allDocuments.filter((d) => {
+  const mergedForFaculty = isFaculty
+    ? [
+        ...requests
+          .filter((req) => {
+            const reqName = (req.documentName || req.name || "").toLowerCase();
+            return !allDocuments.some(
+              (d) => (d.record || d.name || "").toLowerCase() === reqName
+            );
+          })
+          .map((req) => ({
+            id: `req-${req.id}`,
+            requestId: req.id,
+            recordId: req.recordId || null,
+            name: req.documentName || req.name,
+            record: req.documentName || req.name,
+            uploader: req.uploader,
+            role: "Faculty",
+            date: req.dateRequested || "—",
+            status: req.status === "Submitted" ? "Submitted" : "Requested",
+            submitted: req.status === "Submitted",
+            program: userProgram,
+            details: req.details || "",
+          })),
+        ...allDocuments,
+      ]
+    : allDocuments;
+
+  const scopedDocuments = mergedForFaculty.filter((d) => {
     const docProg = (d.program || "").toLowerCase();
     const usrProg = (userProgram || "").toLowerCase();
     const matchesProgram =
@@ -280,24 +307,34 @@ export function Documents({
 
   const handleRequestSubmit = (e) => {
     if (e && e.preventDefault) e.preventDefault();
-    const finalDocName =
-      requestDocName.trim().replace(/\.pdf$/i, "") || "Requested Document";
-    const finalUploader = requestUploader || "Maria Santos - Faculty";
-    const finalDate = requestDate || "November 13, 2026";
+    if (!requestDocName.trim()) {
+      setRequestError("Document name is required.");
+      return;
+    }
+    if (!requestUploader) {
+      setRequestError("Please select a faculty member.");
+      return;
+    }
+    const finalDocName = requestDocName.trim().replace(/\.pdf$/i, "");
+    const finalDate = requestDate || new Date().toLocaleDateString("en-US", {
+      month: "long",
+      day: "numeric",
+      year: "numeric",
+    });
 
     if (onRequest) {
       onRequest({
         documentName: finalDocName,
-        uploader: finalUploader.split(" - ")[0],
+        uploader: requestUploader.split(/\s+[—–-]\s+/)[0].trim(),
         date: finalDate,
         details: requestInstructions.trim() || `Please upload ${finalDocName}.`,
         instructions: requestInstructions.trim() || `Please upload ${finalDocName}.`,
       });
     }
+    setRequestError("");
     setRequestDocName("");
     setRequestInstructions("");
-    setRequestUploader("Maria Santos - Faculty");
-    setRequestDate("November 13, 2026");
+    setRequestUploader("");
     setRequestModalOpen(false);
   };
 
@@ -606,6 +643,11 @@ export function Documents({
               </div>
 
               <div className="record-form-group">
+                {requestError && (
+                  <p className="login-error" role="alert" style={{ marginBottom: "8px" }}>
+                    {requestError}
+                  </p>
+                )}
                 <label>Uploader</label>
                 <div className="record-select-wrapper">
                   <select

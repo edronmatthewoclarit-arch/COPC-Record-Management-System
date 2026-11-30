@@ -4,6 +4,7 @@ import { getAllDocuments, initialDocuments, initialNotices, updateDocumentStatus
 import { addRequirement, addRequirementRecord, categoryOptions, getAllRequirements, initialRequirements } from "./api/CopcViewAPI/requirement.api";
 import { addRepresentative, getRepresentatives } from "./api/CopcViewAPI/representative.api";
 import { getCoordinatorDashboard, initialCoordinatorDashboard } from "./api/CopcViewAPI/dashboard.api";
+import { getProgramHeadDashboard, initialProgramHeadDashboard } from "./api/ProgramHeadViewAPI/dashboard.api";
 import { getNotifications, markAllNotificationsRead, markNotificationRead } from "./api/CopcViewAPI/notification.api";
 import { getAllUsers } from "./api/UserAuthentication/auth.api";
 import { getAllPrograms } from "./api/CopcViewAPI/program.api";
@@ -24,7 +25,7 @@ import Reports from "./pages/CopcCoordinatorPage/Reports";
 import Representatives from "./pages/CopcCoordinatorPage/Representatives";
 import Requests, { RequestDetail } from "./pages/ProgramHeadPage/Requests";
 import NewRequestModal from "./pages/ProgramHeadPage/NewRequestModal";
-import { createDocumentRequest, getMyRequests, initialProgramHeadRequests } from "./api/ProgramHeadViewAPI/request.api";
+import { createDocumentRequest, getMyRequests, initialProgramHeadRequests, submitRequestDocument } from "./api/ProgramHeadViewAPI/request.api";
 import { addFacultyRecord, getFacultyRecords, initialFacultyRecords } from "./api/ProgramHeadViewAPI/faculty.api";
 import RequirementDetails, { RecordDetails } from "./pages/CopcCoordinatorPage/RequirementDetails";
 import Requirements from "./pages/CopcCoordinatorPage/Requirements";
@@ -77,6 +78,7 @@ export function App() {
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [documents, setDocuments] = useState(initialDocuments);
   const [coordinatorDashboard, setCoordinatorDashboard] = useState(initialCoordinatorDashboard);
+  const [programHeadDashboard, setProgramHeadDashboard] = useState(initialProgramHeadDashboard);
   const [users, setUsers] = useState([]);
   const [programs, setPrograms] = useState([]);
   const [selectedProgram, setSelectedProgram] = useState("All");
@@ -120,9 +122,15 @@ export function App() {
       .catch(() => {});
 
     if (page === "dashboard") {
-      getCoordinatorDashboard(token)
-        .then((dash) => setCoordinatorDashboard(dash))
-        .catch(() => {});
+      if (currentRole === "COPC Coordinator") {
+        getCoordinatorDashboard(token)
+          .then((dash) => setCoordinatorDashboard(dash))
+          .catch(() => {});
+      } else {
+        getProgramHeadDashboard(token)
+          .then((dash) => setProgramHeadDashboard(dash))
+          .catch(() => {});
+      }
     } else if (page === "requests") {
       getMyRequests(token)
         .then((list) => setRequests(list))
@@ -273,8 +281,8 @@ export function App() {
                 setPage={setPage}
                 openNewRequest={() => setModal("programHeadNewRequest")}
                 documents={documents}
-                activities={coordinatorDashboard.recentActivities}
-                documentUpdates={coordinatorDashboard.documentUpdates}
+                activities={programHeadDashboard.recentActivities || []}
+                documentUpdates={programHeadDashboard.documentUpdates || []}
               />
             ))}
 
@@ -317,8 +325,16 @@ export function App() {
                 setRequestTargetRecord(targetRecord || null);
                 setRequestRequirement(currentRequirementName);
                 if (targetRecord?.assigned && targetRecord.assigned !== "—") {
-                  const roleSuffix = targetRecord.role ? ` — ${targetRecord.role}` : "";
-                  setRequestRecipient(`${targetRecord.assigned}${roleSuffix}`);
+                  const cleanName = targetRecord.assigned.split(/\s+[—–-]\s+/)[0].trim();
+                  const matchedUser = users.find(
+                    (u) => u.name.toLowerCase() === cleanName.toLowerCase()
+                  );
+                  if (matchedUser) {
+                    setRequestRecipient(`${matchedUser.name} — ${matchedUser.role}`);
+                  } else {
+                    const roleSuffix = targetRecord.role ? ` — ${targetRecord.role}` : "";
+                    setRequestRecipient(`${cleanName}${roleSuffix}`);
+                  }
                 }
                 setModal("request");
               }}
@@ -364,7 +380,37 @@ export function App() {
                 setToast(`Added ${newFac.name} to faculty records.`);
                 setTimeout(() => setToast(""), 3000);
               }}
-              onUpdateRequest={(updatedReq) => {
+              onUpdateRequest={async (updatedReq) => {
+                if (token && updatedReq.attachment) {
+                  try {
+                    const formData = new FormData();
+                    formData.append("file", updatedReq.attachment);
+                    if (updatedReq.recordId) {
+                      formData.append("record_id", updatedReq.recordId);
+                    }
+                    formData.append(
+                      "document_name",
+                      updatedReq.documentName || updatedReq.name || updatedReq.attachment.name
+                    );
+                    formData.append("notes", updatedReq.instructions || "");
+                    await uploadDocument(formData, token);
+                    getAllDocuments(token)
+                      .then((fresh) => setDocuments(fresh))
+                      .catch(() => {});
+                  } catch (err) {
+                    setToast(err.message || "Failed to upload requested document.");
+                    setTimeout(() => setToast(""), 3500);
+                    return;
+                  }
+                }
+                if (token && updatedReq.id) {
+                  try {
+                    await submitRequestDocument(updatedReq.id, null, token);
+                  } catch (err) {
+                    console.warn("Could not update request status:", err.message);
+                  }
+                }
+
                 const uId = Array.isArray(updatedReq)
                   ? updatedReq[0]
                   : updatedReq.id || updatedReq.documentName || updatedReq.name;
@@ -470,7 +516,35 @@ export function App() {
                 setDocuments((prev) => [newDoc, ...prev]);
                 done(`Document request for "${docName}" created.`);
               } : undefined}
-              onUpdateDocument={(updatedDoc) => {
+              onUpdateDocument={async (updatedDoc) => {
+                if (token && updatedDoc.file) {
+                  try {
+                    const formData = new FormData();
+                    formData.append("file", updatedDoc.file);
+                    if (updatedDoc.recordId) {
+                      formData.append("record_id", updatedDoc.recordId);
+                    }
+                    formData.append(
+                      "document_name",
+                      (updatedDoc.name || updatedDoc.file.name).replace(/\.pdf$/i, "")
+                    );
+                    formData.append("notes", updatedDoc.remarks || "");
+                    await uploadDocument(formData, token);
+                    if (updatedDoc.requestId) {
+                      await submitRequestDocument(updatedDoc.requestId, null, token).catch(() => {});
+                    }
+                    getAllDocuments(token)
+                      .then((fresh) => setDocuments(fresh))
+                      .catch(() => {});
+                    getMyRequests(token)
+                      .then((fresh) => setRequests(fresh))
+                      .catch(() => {});
+                  } catch (err) {
+                    setToast(err.message || "Failed to upload document.");
+                    setTimeout(() => setToast(""), 3500);
+                    return;
+                  }
+                }
                 setDocuments((prev) =>
                   prev.map((d) =>
                     (updatedDoc.id && d.id === updatedDoc.id) || d.name === updatedDoc.name
@@ -478,8 +552,7 @@ export function App() {
                       : d
                   )
                 );
-                setToast(`Document "${updatedDoc.name.replace(/\.pdf$/i, "")}" submitted successfully.`);
-                setTimeout(() => setToast(""), 3000);
+                done(`Document "${(updatedDoc.name || "file").replace(/\.pdf$/i, "")}" submitted successfully.`);
               }}
             />
           )}
@@ -708,7 +781,12 @@ export function App() {
           title="Send Document Request"
           onClose={() => setModal(null)}
           action={async () => {
-            const recipientName = (requestRecipient || "").split(" — ")[0].trim();
+            const recipientName = (requestRecipient || "").split(/\s+[—–-]\s+/)[0].trim();
+            if (!recipientName) {
+              setToast("Please select a recipient personnel.");
+              setTimeout(() => setToast(""), 3000);
+              return;
+            }
             const parentReq = allRequirements[selectedRequirement];
             if (token) {
               try {

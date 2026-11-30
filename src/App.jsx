@@ -131,6 +131,9 @@ export function App() {
       getAllDocuments(token)
         .then((list) => setDocuments(list))
         .catch(() => {});
+      getMyRequests(token)
+        .then((list) => setRequests(list))
+        .catch(() => {});
     }
   }, [logged, token, page]);
   const [sendFileRole, setSendFileRole] = useState("Faculty");
@@ -172,8 +175,6 @@ export function App() {
   const [requestRecipient, setRequestRecipient] = useState("");
   const [requestRemarks, setRequestRemarks] = useState("");
   const [requestFile, setRequestFile] = useState(null);
-  const [requestRequirementLocked, setRequestRequirementLocked] =
-    useState(false);
 
   const done = (message, next) => {
     setModal(null);
@@ -315,7 +316,6 @@ export function App() {
               openRequest={(targetRecord) => {
                 setRequestTargetRecord(targetRecord || null);
                 setRequestRequirement(currentRequirementName);
-                setRequestRequirementLocked(true);
                 if (targetRecord?.assigned && targetRecord.assigned !== "—") {
                   const roleSuffix = targetRecord.role ? ` — ${targetRecord.role}` : "";
                   setRequestRecipient(`${targetRecord.assigned}${roleSuffix}`);
@@ -422,6 +422,7 @@ export function App() {
           {page === "documents" && (
             <Documents
               documents={documents}
+              requests={requests}
               users={users}
               facultyRecords={facultyRecords}
               userRole={currentRole}
@@ -435,7 +436,7 @@ export function App() {
                 setSelectedDocObj(docObj);
                 setPage("documentDetail");
               }}
-              onRequest={currentRole === "Program Head" ? async (newReqData) => {
+              onRequest={currentRole === "Program Head" || currentRole === "Dean" ? async (newReqData) => {
                 const docName = newReqData.documentName.replace(/\.pdf$/i, "").trim();
                 if (token) {
                   try {
@@ -459,6 +460,8 @@ export function App() {
                   name: docName,
                   uploader: newReqData.uploader,
                   role: "Faculty",
+                  requestedBy: user?.name || "Program Head",
+                  requestedByRole: "Program Head",
                   date: newReqData.date || "November 13, 2026",
                   status: "Requested",
                   program: user?.program || "Information Technology",
@@ -744,6 +747,27 @@ export function App() {
                 )
               );
             }
+            const isOfficeRepRecipient =
+              (requestRecipient || "").toLowerCase().includes("office representative") ||
+              requestTargetRecord?.role?.toLowerCase().includes("office representative") ||
+              (users.find((u) => `${u.name} — ${u.role}` === requestRecipient)?.role === "Office Representative");
+            const newDoc = {
+              id: Date.now(),
+              name: requestTargetRecord?.name || requestRequirement,
+              uploader: recipientName,
+              role: isOfficeRepRecipient ? "Office Representative" : "Program Head",
+              requestedBy: user?.name || "COPC Coordinator",
+              requestedByRole: "COPC Coordinator",
+              date: new Date().toLocaleDateString("en-US", {
+                month: "short",
+                day: "numeric",
+                year: "numeric",
+              }),
+              status: "Requested",
+              program: user?.program || "Information Technology",
+              requirement: currentRequirementName,
+            };
+            setDocuments((prev) => [newDoc, ...prev]);
             setRequestRemarks("");
             done(
               `Document request sent successfully — ${requestTargetRecord?.name || requestRequirement} was requested from ${recipientName || "personnel"}.`
@@ -753,37 +777,30 @@ export function App() {
         >
           <div className="modal-summary request-form">
             <label>
-              Program
+              Requirement
               <div className="request-input readonly">
-                <UiIcon name="academic" />
-                <span>Bachelor of Science in Information Technology</span>
+                <UiIcon name="checklist" />
+                <input
+                  type="text"
+                  readOnly
+                  value={requestRequirement || currentRequirementName || "Requirement"}
+                  className="readonly-tinted"
+                />
               </div>
             </label>
 
             <label>
-              Requirement
-              <div
-                className={`request-input ${requestRequirementLocked ? "readonly" : ""}`}
-              >
-                <UiIcon name="checklist" />
-                <select
-                  value={requestRequirement}
-                  disabled={requestRequirementLocked}
-                  onChange={(e) => setRequestRequirement(e.target.value)}
-                >
-                  {[
-                    ...initialRequirements.map((r) => r.name),
-                    ...addedRequirements.map((r) => r.name),
-                  ].map((name) => (
-                    <option key={name}>{name}</option>
-                  ))}
-                </select>
+              Required Record
+              <div className="request-input readonly">
+                <UiIcon name="file" />
+                <input
+                  type="text"
+                  readOnly
+                  value={requestTargetRecord?.name || ""}
+                  placeholder="Required Record"
+                  className="readonly-tinted"
+                />
               </div>
-              {requestRequirementLocked && (
-                <small className="locked-field-note">
-                  Automatically selected from the current requirement.
-                </small>
-              )}
             </label>
 
             <label>
@@ -798,6 +815,23 @@ export function App() {
                   onChange={(e) => setRequestRecipient(e.target.value)}
                 >
                   <option value="">Select personnel...</option>
+                  {requestRecipient &&
+                    !users
+                      .filter(
+                        (u) =>
+                          u.account_status !== "Inactive" &&
+                          (currentRole !== "COPC Coordinator" ||
+                            u.role === "Program Head" ||
+                            u.role === "Office Representative" ||
+                            u.role === "Dean")
+                      )
+                      .some(
+                        (u) => `${u.name} — ${u.role}` === requestRecipient
+                      ) && (
+                      <option value={requestRecipient}>
+                        {requestRecipient}
+                      </option>
+                    )}
                   {users
                     .filter(
                       (u) =>
@@ -1075,6 +1109,14 @@ export function App() {
           actionLabel="Save"
         >
           <div className="required-record-form">
+            <div className="record-form-group">
+              <label>Requirement</label>
+              <input
+                className="record-form-input readonly-tinted"
+                value={currentRequirementName || "Requirement"}
+                readOnly
+              />
+            </div>
             <div className="record-form-group">
               <label>Required Record Name</label>
               <input
@@ -1552,6 +1594,27 @@ export function App() {
                 newEntry.details = newReqData.details;
                 setRequests((prev) => [newEntry, ...prev]);
               }
+              const uploaderFac = facultyRecords.find(
+                (f) =>
+                  f.name.toLowerCase() === newReqData.uploader.toLowerCase()
+              );
+              const role = uploaderFac?.position || "Faculty";
+              const newDoc = {
+                id: Date.now(),
+                name: newReqData.documentName,
+                uploader: newReqData.uploader,
+                role: role,
+                requestedBy: user?.name || "Program Head",
+                requestedByRole: "Program Head",
+                date: new Date().toLocaleDateString("en-US", {
+                  month: "short",
+                  day: "numeric",
+                  year: "numeric",
+                }),
+                status: "Requested",
+                program: user?.program || "Information Technology",
+              };
+              setDocuments((prev) => [newDoc, ...prev]);
               done(
                 `Document request for "${newReqData.documentName}" sent to ${newReqData.uploader}.`,
                 "requests"

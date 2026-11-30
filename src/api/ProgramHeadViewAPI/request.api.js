@@ -30,6 +30,8 @@ function normalizeRequest(r) {
       ? updated.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
       : r.lastActivity || "Just now",
     details: r.details ?? r.request_message ?? "",
+    requestedBy: r.requested_by_name ?? r.requester_name ?? r.requested_by ?? r.requestedBy ?? "",
+    requestedByRole: r.requester_role ?? r.requested_by_role ?? r.requestedByRole ?? "",
   };
 }
 

@@ -759,6 +759,19 @@ textarea:focus-visible {
   color: #1e293b !important;
 }
 
+.request-input.readonly input {
+  height: 100%;
+  border: none !important;
+  outline: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-size: 13px;
+  color: #1e293b !important;
+  cursor: default;
+  padding: 0 12px 0 0;
+  width: 100%;
+}
+
 .multi-field-group {
   display: flex;
   flex-direction: column;

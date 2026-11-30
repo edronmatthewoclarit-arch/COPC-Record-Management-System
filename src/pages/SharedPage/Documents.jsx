@@ -8,6 +8,7 @@ import Modal from "../../components/ui/Modal";
 
 export function Documents({
   documents = [],
+  requests = [],
   users = [],
   facultyRecords = [],
   openDocument,
@@ -40,6 +41,7 @@ export function Documents({
   const [requestDocName, setRequestDocName] = useState("");
   const [requestUploader, setRequestUploader] = useState("");
   const [requestDate, setRequestDate] = useState("November 13, 2026");
+  const [requestInstructions, setRequestInstructions] = useState("");
   const [requestError, setRequestError] = useState("");
   const datePickerRef = useRef(null);
 
@@ -91,8 +93,64 @@ export function Documents({
     }
   };
 
+  // Combine existing documents and incoming document requests
+  const allDocuments = [
+    ...documents,
+    ...requests
+      .filter((req) => {
+        const reqName = (
+          req.documentName ||
+          req.name ||
+          (Array.isArray(req) ? req[0] : "")
+        ).trim();
+        return (
+          reqName &&
+          !documents.some(
+            (d) =>
+              (d.id && req.id && d.id === req.id) ||
+              d.name?.replace(/\.pdf$/i, "").toLowerCase() ===
+                reqName.replace(/\.pdf$/i, "").toLowerCase()
+          )
+        );
+      })
+      .map((req) => {
+        const docName =
+          req.documentName || req.name || (Array.isArray(req) ? req[0] : "Document");
+        const uploader =
+          req.uploader || (Array.isArray(req) ? req[1] : "Unassigned");
+        const role =
+          req.role || (Array.isArray(req) ? req[2] : "Faculty");
+        const reqByRole =
+          req.requestedByRole ||
+          (role === "Office Representative" ? "COPC Coordinator" : "Program Head");
+        const detailsText =
+          req.details ||
+          req.instructions ||
+          req.remark ||
+          req.remarks ||
+          (Array.isArray(req) ? req[6] : "") ||
+          "";
+        return {
+          id: req.id || Date.now() + Math.random(),
+          name: docName,
+          uploader,
+          role,
+          requestedBy: req.requestedBy || reqByRole,
+          requestedByRole: reqByRole,
+          details: detailsText,
+          instructions: detailsText,
+          remark: detailsText,
+          remarks: detailsText,
+          date:
+            req.dateRequested || req.date || (Array.isArray(req) ? req[3] : "—"),
+          status: req.status || (Array.isArray(req) ? req[4] : "Requested"),
+          program: req.program || userProgram || "Information Technology",
+        };
+      }),
+  ];
+
   // Scope documents by academic program and user role
-  const scopedDocuments = documents.filter((d) => {
+  const scopedDocuments = allDocuments.filter((d) => {
     const docProg = (d.program || "").toLowerCase();
     const usrProg = (userProgram || "").toLowerCase();
     const matchesProgram =
@@ -109,11 +167,31 @@ export function Documents({
     }
 
     if (isFaculty) {
-      return !d.role || d.role === "Faculty" || (d.uploader && d.uploader.includes("Faculty"));
+      const matchesFacultyRole =
+        !d.role ||
+        d.role === "Faculty" ||
+        (d.uploader && d.uploader.includes("Faculty"));
+      const isFromProgramHead =
+        !d.requestedByRole ||
+        d.requestedByRole.toLowerCase().includes("program head") ||
+        (d.requestedBy && d.requestedBy.toLowerCase().includes("program head")) ||
+        (!d.requestedByRole && matchesFacultyRole);
+      return matchesFacultyRole && isFromProgramHead;
     }
+
     if (isOfficeRep) {
-      return !d.role || d.role === "Office Representative" || (d.uploader && d.uploader.includes("Office Representative"));
+      const matchesOfficeRepRole =
+        !d.role ||
+        d.role === "Office Representative" ||
+        (d.uploader && d.uploader.includes("Office Representative"));
+      const isFromCoordinator =
+        !d.requestedByRole ||
+        d.requestedByRole.toLowerCase().includes("coordinator") ||
+        (d.requestedBy && d.requestedBy.toLowerCase().includes("coordinator")) ||
+        (!d.requestedByRole && matchesOfficeRepRole);
+      return matchesOfficeRepRole && isFromCoordinator;
     }
+
     return true;
   });
 
@@ -212,9 +290,12 @@ export function Documents({
         documentName: finalDocName,
         uploader: finalUploader.split(" - ")[0],
         date: finalDate,
+        details: requestInstructions.trim() || `Please upload ${finalDocName}.`,
+        instructions: requestInstructions.trim() || `Please upload ${finalDocName}.`,
       });
     }
     setRequestDocName("");
+    setRequestInstructions("");
     setRequestUploader("Maria Santos - Faculty");
     setRequestDate("November 13, 2026");
     setRequestModalOpen(false);
@@ -363,7 +444,7 @@ export function Documents({
               )}
             </div>
 
-            {isProgramHead ? (
+            {isProgramHead || isDean ? (
               <button
                 type="button"
                 className="ph-doc-request-btn"
@@ -371,18 +452,7 @@ export function Documents({
               >
                 Request
               </button>
-            ) : isDean || isContributorRole ? (
-              openSendFile ? (
-                <button
-                  type="button"
-                  className="btn primary"
-                  onClick={openSendFile}
-                >
-                  <UiIcon name="upload" />
-                  <span>Send Document</span>
-                </button>
-              ) : null
-            ) : (
+            ) : isContributorRole ? null : (
               <button
                 type="button"
                 className="doc-outlined-btn"
@@ -443,7 +513,7 @@ export function Documents({
                     if (isContributorRole) {
                       if (facultyStatus === "Not Submitted" || isRequested) {
                         setActiveFacultyDoc(d);
-                        setFacultyRemarks(d.remarks || "");
+                        setFacultyRemarks(d.instructions || d.details || d.remark || d.remarks || "");
                         setFacultyFile(null);
                         setFacultyModalOpen(true);
                       } else {
@@ -604,6 +674,17 @@ export function Documents({
                   </button>
                 </div>
               </div>
+
+              <div className="record-form-group">
+                <label>Instructions/Remarks</label>
+                <textarea
+                  className="record-form-textarea"
+                  value={requestInstructions}
+                  onChange={(e) => setRequestInstructions(e.target.value)}
+                  placeholder="Enter instructions or remarks for this request..."
+                  rows={3}
+                />
+              </div>
             </div>
           </Modal>,
           document.body
@@ -632,13 +713,23 @@ export function Documents({
               </div>
 
               <div className="record-form-group">
-                <label>Instructions/Remarks:</label>
-                <input
-                  type="text"
-                  className="record-form-input"
-                  value={facultyRemarks}
-                  onChange={(e) => setFacultyRemarks(e.target.value)}
-                  placeholder=""
+                <label>Instructions/Remarks</label>
+                <textarea
+                  className="record-form-textarea readonly-tinted"
+                  value={
+                    facultyRemarks ||
+                    activeFacultyDoc.instructions ||
+                    activeFacultyDoc.details ||
+                    activeFacultyDoc.remark ||
+                    activeFacultyDoc.remarks ||
+                    "Please upload the requested document."
+                  }
+                  readOnly
+                  rows={3}
+                  style={{
+                    cursor: "default",
+                    resize: "none",
+                  }}
                 />
               </div>
 

@@ -2,7 +2,6 @@ import UiIcon from "../ui/UiIcon";
 
 const coordinatorNav = [
   { id: "dashboard", label: "Dashboard", icon: "home" },
-  { id: "programs", label: "Programs", icon: "academic" },
   { id: "requirements", label: "Requirements", icon: "checklist" },
   { id: "documents", label: "Documents", icon: "file" },
   { id: "representatives", label: "Representative", icon: "users" },
@@ -18,19 +17,16 @@ const programHeadNav = [
 ];
 
 const deanNav = [
-  { id: "requests", label: "Requests", icon: "send" },
   { id: "documents", label: "Program Documents", icon: "file" },
   { id: "settings", label: "Settings", icon: "settings" },
 ];
 
 const facultyNav = [
-  { id: "requests", label: "Requests", icon: "send" },
   { id: "documents", label: "Documents", icon: "file" },
   { id: "settings", label: "Settings", icon: "settings" },
 ];
 
 const officeRepNav = [
-  { id: "requests", label: "Requests", icon: "send" },
   { id: "documents", label: "Documents", icon: "file" },
   { id: "settings", label: "Settings", icon: "settings" },
 ];

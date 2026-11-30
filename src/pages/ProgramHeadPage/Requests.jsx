@@ -310,13 +310,13 @@ export function Requests({
             </div>
 
             <div className="requested-doc-field">
-              <label>Instructions/Remarks:</label>
+              <label>Instructions/Remarks</label>
               <textarea
-                className="requested-doc-textarea"
+                className="requested-doc-textarea readonly-tinted"
                 rows={3}
-                value={instructions}
-                onChange={(e) => setInstructions(e.target.value)}
-                placeholder=""
+                value={instructions || "Please upload the requested document."}
+                readOnly
+                style={{ cursor: "default", resize: "none" }}
               />
             </div>
 

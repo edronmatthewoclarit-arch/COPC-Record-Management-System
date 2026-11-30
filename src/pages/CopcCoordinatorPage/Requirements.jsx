@@ -123,40 +123,9 @@ export function Requirements({
     ? Math.round((approvedCount / totalCount) * 100)
     : 0;
 
-  const activeProgramName =
-    selectedProgram !== "All"
-      ? programs.find((p) => String(p.program_id) === String(selectedProgram))?.program_name
-      : "All Academic Programs";
-
   return (
     <>
-      <PageHead
-        title="Program Requirements"
-        subtitle={`${activeProgramName || "Bachelor of Science in Information Technology"} • SARM/SARP Requirements`}
-        action={
-          programs.length > 0 && onSelectProgram ? (
-            <select
-              value={selectedProgram}
-              onChange={(e) => onSelectProgram(e.target.value)}
-              aria-label="Select Academic Program"
-              style={{
-                padding: "8px 12px",
-                borderRadius: "8px",
-                border: "1px solid #cbd5e1",
-                background: "#fff",
-                fontSize: "13px",
-              }}
-            >
-              <option value="All">All Programs</option>
-              {programs.map((p) => (
-                <option key={p.program_id} value={String(p.program_id)}>
-                  {p.program_name}
-                </option>
-              ))}
-            </select>
-          ) : null
-        }
-      />
+      <PageHead title="Program Requirements" />
 
       <section className="card requirement-summary">
         <div

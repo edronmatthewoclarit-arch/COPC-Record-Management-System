@@ -37,6 +37,9 @@ async function ensureSchema() {
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );`,
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_user_credentials_email_lower ON copc_schema.user_credentials (LOWER(email));`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_single_leadership_role
+       ON copc_schema.users (role)
+       WHERE role IN ('COPC Coordinator', 'Program Head', 'Dean');`,
     `DO $$
      BEGIN
        IF EXISTS (

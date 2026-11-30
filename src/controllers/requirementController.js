@@ -72,8 +72,12 @@ const getRequirementById = async (req, res) => {
         d.file_name,
         d.file_size_bytes,
         d.version_number,
-        COALESCE(d.status, 'Pending') AS status,
-        d.uploaded_at,
+        COALESCE(
+          d.status,
+          CASE WHEN req.status = 'Open' THEN 'Requested' ELSE req.status END,
+          'Pending'
+        ) AS status,
+        COALESCE(d.uploaded_at, req.created_at) AS uploaded_at,
         COALESCE(u.name, rr.assigned_to_name, '—') AS uploader_name,
         u.role AS uploader_role
       FROM copc_schema.requirement_records rr
@@ -84,6 +88,13 @@ const getRequirementById = async (req, res) => {
         ORDER BY doc.version_number DESC
         LIMIT 1
       ) d ON TRUE
+      LEFT JOIN LATERAL (
+        SELECT status, created_at
+        FROM copc_schema.document_requests dr
+        WHERE dr.record_id = rr.record_id
+        ORDER BY dr.created_at DESC
+        LIMIT 1
+      ) req ON TRUE
       LEFT JOIN copc_schema.users u ON u.user_id = d.uploaded_by
       WHERE rr.requirement_id = $1
       ORDER BY rr.record_id ASC;`,

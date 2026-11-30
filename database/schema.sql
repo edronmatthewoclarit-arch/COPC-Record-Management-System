@@ -52,6 +52,11 @@ CREATE TABLE IF NOT EXISTS copc_schema.user_credentials (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_user_credentials_email_lower
     ON copc_schema.user_credentials (LOWER(email));
 
+-- Enforce single account for COPC Coordinator, Program Head, and Dean
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_single_leadership_role
+    ON copc_schema.users (role)
+    WHERE role IN ('COPC Coordinator', 'Program Head', 'Dean');
+
 -- 3. COPC requirements
 CREATE TABLE IF NOT EXISTS copc_schema.requirements (
     requirement_id SERIAL PRIMARY KEY,

@@ -32,9 +32,8 @@ const getAllRequests = async (req, res) => {
       whereClause = `WHERE (dr.assigned_to = $1 OR LOWER(COALESCE(dr.assigned_to_name, '')) = LOWER($2))`;
       params.push(userId, userName);
     } else if (userRole === 'Program Head') {
-      whereClause = `WHERE dr.requested_by = $1
-                     OR dr.assigned_to = $1
-                     OR LOWER(COALESCE(dr.assigned_to_name, '')) = LOWER($2)`;
+      whereClause = `WHERE (dr.assigned_to = $1 OR LOWER(COALESCE(dr.assigned_to_name, '')) = LOWER($2))
+                     AND req_user.role = 'COPC Coordinator'`;
       params.push(userId, userName);
     }
 
@@ -117,7 +116,8 @@ const createRequest = async (req, res) => {
     const recordId = req.body.record_id || null;
     const requestMessage = (req.body.request_message || req.body.details || '').trim();
     const dueDate = req.body.due_date || null;
-    const assignedToName = (req.body.uploader || req.body.assigned_to_name || '').trim();
+    const rawAssignedName = (req.body.uploader || req.body.assigned_to_name || '').trim();
+    const assignedToName = rawAssignedName.split(/\s+[—–-]\s+/)[0].trim();
     let assignedTo = req.body.assigned_to || null;
 
     if (!requestedBy) {

@@ -11,6 +11,12 @@ const VALID_ROLES = [
   'Dean',
 ];
 
+const SINGLE_ACCOUNT_ROLES = [
+  'COPC Coordinator',
+  'Program Head',
+  'Dean',
+];
+
 // 1. Get All Users
 const getAllUsers = async (_req, res) => {
   try {
@@ -42,6 +48,18 @@ const registerUser = async (req, res) => {
     const targetRole = role || 'Office Representative';
     if (!VALID_ROLES.includes(targetRole)) {
       return res.status(400).json({ error: `Invalid role. Allowed roles: ${VALID_ROLES.join(', ')}` });
+    }
+
+    if (SINGLE_ACCOUNT_ROLES.includes(targetRole)) {
+      const roleExists = await client.query(
+        'SELECT user_id FROM copc_schema.users WHERE role = $1 LIMIT 1;',
+        [targetRole]
+      );
+      if (roleExists.rows.length > 0) {
+        return res.status(400).json({
+          error: `An account for ${targetRole} already exists. Only one ${targetRole} account is allowed.`,
+        });
+      }
     }
 
     const existing = await client.query(

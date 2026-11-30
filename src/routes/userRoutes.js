@@ -9,6 +9,7 @@ const {
   loginUser,
   updateProfilePhoto,
   updatePassword,
+  updateUserProfile,
 } = require('../controllers/userController');
 const { authenticateToken } = require('../middleware/authMiddleware');
 
@@ -137,6 +138,37 @@ router.patch('/:id/photo', uploadAvatar.single('photo'), updateProfilePhoto);
  *       200:
  *         description: Password updated successfully
  */
-router.patch('/:id/password', updatePassword);
+router.patch('/:id/password', authenticateToken, updatePassword);
+
+/**
+ * @swagger
+ * /api/users/{id}/profile:
+ *   patch:
+ *     summary: Update user profile email and contact number
+ *     tags: [Users]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: integer
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               email:
+ *                 type: string
+ *               contact_number:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Profile updated successfully
+ */
+router.patch('/:id/profile', authenticateToken, updateUserProfile);
 
 module.exports = router;

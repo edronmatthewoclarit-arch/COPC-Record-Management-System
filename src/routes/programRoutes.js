@@ -1,12 +1,24 @@
 const express = require('express');
-const pool = require('../db');
-
 const router = express.Router();
+const pool = require('../db');
+const { authenticateToken } = require('../middleware/authMiddleware');
 
-router.get('/', async (req, res) => {
+/**
+ * @swagger
+ * /api/programs:
+ *   get:
+ *     summary: Get all academic programs
+ *     tags: [Programs]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: List of academic programs
+ */
+router.get('/', authenticateToken, async (_req, res) => {
   try {
     const result = await pool.query(
-      'SELECT * FROM copc_schema.programs ORDER BY program_name ASC;'
+      'SELECT program_id, program_name, degree_code, created_at FROM copc_schema.programs ORDER BY program_id ASC;'
     );
     res.json(result.rows);
   } catch (err) {
@@ -15,70 +27,48 @@ router.get('/', async (req, res) => {
   }
 });
 
-router.post('/', async (req, res) => {
-  const name = String(req.body.program_name || req.body.name || '').trim();
-  const degreeCode = String(req.body.degree_code || '').trim() || null;
-  if (!name) return res.status(400).json({ error: 'Program name is required.' });
-
+/**
+ * @swagger
+ * /api/programs:
+ *   post:
+ *     summary: Add a new academic program
+ *     tags: [Programs]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [program_name]
+ *             properties:
+ *               program_name:
+ *                 type: string
+ *               degree_code:
+ *                 type: string
+ *     responses:
+ *       201:
+ *         description: Program created
+ */
+router.post('/', authenticateToken, async (req, res) => {
   try {
+    const programName = (req.body.program_name || req.body.name || '').trim();
+    const degreeCode = (req.body.degree_code || '').trim();
+    if (!programName) {
+      return res.status(400).json({ error: 'program_name is required.' });
+    }
     const result = await pool.query(
       `INSERT INTO copc_schema.programs (program_name, degree_code)
-       VALUES ($1, $2) RETURNING *;`,
-      [name, degreeCode]
+       VALUES ($1, $2)
+       ON CONFLICT (program_name) DO UPDATE SET degree_code = COALESCE(EXCLUDED.degree_code, copc_schema.programs.degree_code)
+       RETURNING *;`,
+      [programName, degreeCode || null]
     );
     res.status(201).json(result.rows[0]);
   } catch (err) {
-    if (err.code === '23505') {
-      return res.status(409).json({ error: 'A program with this name already exists.' });
-    }
     console.error(err.message);
     res.status(500).json({ error: 'Server error while creating program.' });
-  }
-});
-
-router.put('/:id', async (req, res) => {
-  const id = Number(req.params.id);
-  const name = req.body.program_name ?? req.body.name;
-  const degreeCode = req.body.degree_code;
-  if (!Number.isInteger(id) || id < 1) return res.status(400).json({ error: 'Invalid program ID.' });
-  if (name !== undefined && !String(name).trim()) {
-    return res.status(400).json({ error: 'Program name cannot be empty.' });
-  }
-
-  try {
-    const result = await pool.query(
-      `UPDATE copc_schema.programs
-       SET program_name = COALESCE($1, program_name),
-           degree_code = CASE WHEN $2 THEN $3 ELSE degree_code END
-       WHERE program_id = $4
-       RETURNING *;`,
-      [name === undefined ? null : String(name).trim(), degreeCode !== undefined, degreeCode, id]
-    );
-    if (!result.rows[0]) return res.status(404).json({ error: 'Program not found.' });
-    res.json(result.rows[0]);
-  } catch (err) {
-    if (err.code === '23505') {
-      return res.status(409).json({ error: 'A program with this name already exists.' });
-    }
-    console.error(err.message);
-    res.status(500).json({ error: 'Server error while updating program.' });
-  }
-});
-
-router.delete('/:id', async (req, res) => {
-  const id = Number(req.params.id);
-  if (!Number.isInteger(id) || id < 1) return res.status(400).json({ error: 'Invalid program ID.' });
-
-  try {
-    const result = await pool.query(
-      'DELETE FROM copc_schema.programs WHERE program_id = $1 RETURNING program_id;',
-      [id]
-    );
-    if (!result.rows[0]) return res.status(404).json({ error: 'Program not found.' });
-    res.json({ message: 'Program deleted successfully.' });
-  } catch (err) {
-    console.error(err.message);
-    res.status(500).json({ error: 'Server error while deleting program.' });
   }
 });
 

@@ -12,12 +12,14 @@ const VALID_ROLES = [
 ];
 
 // 1. Get All Users
-const getAllUsers = async (req, res) => {
+const getAllUsers = async (_req, res) => {
   try {
     const result = await pool.query(
-      `SELECT user_id, program_id, name, email, role, profile_photo, account_status, created_at
-       FROM copc_schema.users
-       ORDER BY user_id ASC;`
+      `SELECT u.user_id, u.program_id, u.name, uc.email, u.role, u.office_name, u.position,
+              u.program_name, u.contact_number, u.profile_photo, u.account_status, u.created_at
+       FROM copc_schema.users u
+       LEFT JOIN copc_schema.user_credentials uc ON uc.user_id = u.user_id
+       ORDER BY u.user_id ASC;`
     );
     res.json(result.rows);
   } catch (err) {
@@ -28,6 +30,7 @@ const getAllUsers = async (req, res) => {
 
 // 2. Register User / Add Representative
 const registerUser = async (req, res) => {
+  const client = await pool.connect();
   try {
     const { name, email, password, role, program_id } = req.body;
 
@@ -41,37 +44,42 @@ const registerUser = async (req, res) => {
       return res.status(400).json({ error: `Invalid role. Allowed roles: ${VALID_ROLES.join(', ')}` });
     }
 
-    const existing = await pool.query(
-      'SELECT user_id FROM copc_schema.users WHERE LOWER(email) = $1;',
+    const existing = await client.query(
+      'SELECT user_id FROM copc_schema.user_credentials WHERE LOWER(email) = $1;',
       [normalizedEmail]
     );
     if (existing.rows.length > 0) {
       return res.status(400).json({ error: 'Email is already registered.' });
     }
 
-    const saltRounds = 10;
-    const hashedPassword = await bcrypt.hash(password, saltRounds);
+    const hashedPassword = await bcrypt.hash(password, 10);
 
-    const query = `
-      INSERT INTO copc_schema.users (program_id, name, email, password_hash, role)
-      VALUES ($1, $2, $3, $4, $5)
-      RETURNING user_id, program_id, name, email, role, account_status, created_at;
-    `;
-    const result = await pool.query(query, [
-      program_id || null,
-      name.trim(),
-      normalizedEmail,
-      hashedPassword,
-      targetRole,
-    ]);
+    await client.query('BEGIN');
+    const userResult = await client.query(
+      `INSERT INTO copc_schema.users (program_id, name, role)
+       VALUES ($1, $2, $3)
+       RETURNING user_id, program_id, name, role, account_status, created_at;`,
+      [program_id || null, name.trim(), targetRole]
+    );
+    const createdUser = userResult.rows[0];
+
+    await client.query(
+      `INSERT INTO copc_schema.user_credentials (user_id, email, password_hash)
+       VALUES ($1, $2, $3);`,
+      [createdUser.user_id, normalizedEmail, hashedPassword]
+    );
+    await client.query('COMMIT');
 
     res.status(201).json({
       message: 'User registered successfully',
-      user: result.rows[0],
+      user: { ...createdUser, email: normalizedEmail },
     });
   } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
     console.error(err.message);
     res.status(500).json({ error: 'Server error while registering user.' });
+  } finally {
+    client.release();
   }
 };
 
@@ -86,7 +94,10 @@ const loginUser = async (req, res) => {
 
     const normalizedEmail = email.trim().toLowerCase();
     const result = await pool.query(
-      'SELECT * FROM copc_schema.users WHERE LOWER(email) = $1;',
+      `SELECT u.*, uc.email, uc.password_hash
+       FROM copc_schema.users u
+       JOIN copc_schema.user_credentials uc ON uc.user_id = u.user_id
+       WHERE LOWER(uc.email) = $1;`,
       [normalizedEmail]
     );
 
@@ -128,9 +139,10 @@ const loginUser = async (req, res) => {
         name: user.name,
         email: user.email,
         role: user.role,
+        contact_number: user.contact_number,
+        program_name: user.program_name,
         profile_photo: user.profile_photo,
       },
-      // Backward-compatible top-level fields
       user_id: user.user_id,
       name: user.name,
       email: user.email,
@@ -152,9 +164,11 @@ const logoutUser = async (_req, res) => {
 const getCurrentUser = async (req, res) => {
   try {
     const result = await pool.query(
-      `SELECT user_id, program_id, name, email, role, profile_photo, account_status, created_at
-       FROM copc_schema.users
-       WHERE user_id = $1;`,
+      `SELECT u.user_id, u.program_id, u.name, uc.email, u.role, u.contact_number,
+              u.program_name, u.profile_photo, u.account_status, u.created_at
+       FROM copc_schema.users u
+       LEFT JOIN copc_schema.user_credentials uc ON uc.user_id = u.user_id
+       WHERE u.user_id = $1;`,
       [req.user.user_id]
     );
     if (result.rows.length === 0) {
@@ -177,13 +191,14 @@ const updateProfilePhoto = async (req, res) => {
 
     const photoPath = req.file.path.replace(/\\/g, '/');
 
-    const query = `
-      UPDATE copc_schema.users
-      SET profile_photo = $1, profile_photo_path = $1, updated_at = CURRENT_TIMESTAMP
-      WHERE user_id = $2
-      RETURNING user_id, name, email, role, profile_photo;
-    `;
-    const result = await pool.query(query, [photoPath, user_id]);
+    const result = await pool.query(
+      `UPDATE copc_schema.users u
+       SET profile_photo = $1, profile_photo_path = $1, updated_at = CURRENT_TIMESTAMP
+       FROM copc_schema.user_credentials uc
+       WHERE u.user_id = $2 AND uc.user_id = u.user_id
+       RETURNING u.user_id, u.name, uc.email, u.role, u.profile_photo;`,
+      [photoPath, user_id]
+    );
 
     if (result.rows.length === 0) {
       return res.status(404).json({ error: 'User not found.' });
@@ -206,22 +221,23 @@ const updatePassword = async (req, res) => {
       return res.status(400).json({ error: 'Current password and new password are required.' });
     }
 
-    const userResult = await pool.query('SELECT * FROM copc_schema.users WHERE user_id = $1;', [user_id]);
+    const userResult = await pool.query(
+      'SELECT password_hash FROM copc_schema.user_credentials WHERE user_id = $1;',
+      [user_id]
+    );
     if (userResult.rows.length === 0) {
       return res.status(404).json({ error: 'User not found.' });
     }
 
-    const user = userResult.rows[0];
-    const isMatch = await bcrypt.compare(currentPassword, user.password_hash);
+    const isMatch = await bcrypt.compare(currentPassword, userResult.rows[0].password_hash);
     if (!isMatch) {
       return res.status(400).json({ error: 'Current password is incorrect.' });
     }
 
-    const saltRounds = 10;
-    const newHashedPassword = await bcrypt.hash(newPassword, saltRounds);
+    const newHashedPassword = await bcrypt.hash(newPassword, 10);
 
     await pool.query(
-      'UPDATE copc_schema.users SET password_hash = $1, updated_at = CURRENT_TIMESTAMP WHERE user_id = $2;',
+      'UPDATE copc_schema.user_credentials SET password_hash = $1, updated_at = CURRENT_TIMESTAMP WHERE user_id = $2;',
       [newHashedPassword, user_id]
     );
 
@@ -229,6 +245,60 @@ const updatePassword = async (req, res) => {
   } catch (err) {
     console.error(err.message);
     res.status(500).json({ error: 'Server error while updating password.' });
+  }
+};
+
+// 8. Account Settings: Update Profile (Email & Contact Number)
+const updateUserProfile = async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const user_id = req.params.id;
+    const email = req.body.email?.trim().toLowerCase();
+    const contact = req.body.contact_number ?? req.body.contact;
+
+    await client.query('BEGIN');
+    if (contact !== undefined) {
+      await client.query(
+        'UPDATE copc_schema.users SET contact_number = $1, updated_at = CURRENT_TIMESTAMP WHERE user_id = $2;',
+        [contact.trim() || null, user_id]
+      );
+    }
+
+    if (email) {
+      const existing = await client.query(
+        'SELECT user_id FROM copc_schema.user_credentials WHERE LOWER(email) = $1 AND user_id <> $2;',
+        [email, user_id]
+      );
+      if (existing.rows.length > 0) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ error: 'Email is already in use by another account.' });
+      }
+      await client.query(
+        'UPDATE copc_schema.user_credentials SET email = $1, updated_at = CURRENT_TIMESTAMP WHERE user_id = $2;',
+        [email, user_id]
+      );
+    }
+
+    const result = await client.query(
+      `SELECT u.user_id, u.program_id, u.name, uc.email, u.role, u.contact_number,
+              u.program_name, u.profile_photo, u.account_status
+       FROM copc_schema.users u
+       LEFT JOIN copc_schema.user_credentials uc ON uc.user_id = u.user_id
+       WHERE u.user_id = $1;`,
+      [user_id]
+    );
+    await client.query('COMMIT');
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+    res.json({ message: 'Profile updated successfully', user: result.rows[0] });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error(err.message);
+    res.status(500).json({ error: 'Server error while updating profile.' });
+  } finally {
+    client.release();
   }
 };
 
@@ -240,4 +310,5 @@ module.exports = {
   getCurrentUser,
   updateProfilePhoto,
   updatePassword,
+  updateUserProfile,
 };

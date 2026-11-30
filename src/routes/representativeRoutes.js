@@ -50,7 +50,7 @@ router.get('/', authenticateToken, (_req, res) => listByRole('Office Representat
  *       201:
  *         description: Representative added successfully
  */
-router.post('/', authenticateToken, (req, res) => createByRole('Office Representative', req.body, res));
+router.post('/', authenticateToken, (req, res) => createByRole('Office Representative', req.body, res, req.user?.user_id));
 
 /**
  * @swagger

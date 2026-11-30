@@ -59,6 +59,22 @@ const getCoordinatorDashboard = async (_req, res) => {
       LIMIT 8;
     `);
 
+    let recentActivities = activitiesResult.rows;
+    if (recentActivities.length === 0) {
+      const fallbackResult = await pool.query(`
+        SELECT
+          'COPC Coordinator' AS name,
+          'added a COPC requirement' AS action,
+          category || ' • ' || requirement_name AS meta,
+          TO_CHAR(created_at, 'HH12:MI AM') AS time,
+          'request' AS tone
+        FROM copc_schema.requirements
+        ORDER BY created_at DESC
+        LIMIT 8;
+      `);
+      recentActivities = fallbackResult.rows;
+    }
+
     const totalRequirements = reqCountResult.rows[0]?.total || 0;
     const stats = docStatsResult.rows[0] || { approved: 0, pending: 0, for_revision: 0, total_docs: 0 };
     const completionPercentage = stats.total_docs > 0
@@ -73,7 +89,7 @@ const getCoordinatorDashboard = async (_req, res) => {
         pending: stats.pending,
         forRevision: stats.for_revision,
       },
-      recentActivities: activitiesResult.rows,
+      recentActivities,
       documentUpdates: updatesResult.rows,
     });
   } catch (err) {

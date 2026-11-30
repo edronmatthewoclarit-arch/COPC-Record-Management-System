@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { listByRole, createByRole, updateById } = require('../controllers/directoryHelper');
+const { listByRole, createByRole, updateById, deleteById } = require('../controllers/directoryHelper');
 const { authenticateToken } = require('../middleware/authMiddleware');
 
 /**
@@ -50,7 +50,7 @@ router.get('/', authenticateToken, (_req, res) => listByRole('Faculty', res));
  *       201:
  *         description: Faculty record added
  */
-router.post('/', authenticateToken, (req, res) => createByRole('Faculty', req.body, res));
+router.post('/', authenticateToken, (req, res) => createByRole('Faculty', req.body, res, req.user?.user_id));
 
 /**
  * @swagger
@@ -90,5 +90,25 @@ router.post('/', authenticateToken, (req, res) => createByRole('Faculty', req.bo
  *         description: Faculty record updated
  */
 router.put('/:id', authenticateToken, (req, res) => updateById(req.params.id, req.body, res));
+
+/**
+ * @swagger
+ * /api/faculty/{id}:
+ *   delete:
+ *     summary: Delete a faculty record and its login credentials
+ *     tags: [Faculty]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: integer
+ *     responses:
+ *       200:
+ *         description: Faculty record deleted
+ */
+router.delete('/:id', authenticateToken, (req, res) => deleteById(req.params.id, res));
 
 module.exports = router;

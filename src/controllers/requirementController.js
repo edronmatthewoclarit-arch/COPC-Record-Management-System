@@ -12,6 +12,9 @@ const getAllRequirements = async (_req, res) => {
         r.requirement_name,
         r.description,
         r.category,
+        r.program_id,
+        r.academic_year,
+        r.responsible_role,
         r.is_required,
         r.is_active,
         r.created_at,
@@ -61,14 +64,17 @@ const getRequirementById = async (req, res) => {
         rr.record_name,
         rr.description,
         rr.target_count,
+        rr.requirement_type,
+        rr.assigned_to_name,
         rr.created_at,
+        rr.updated_at,
         d.document_id,
         d.file_name,
         d.file_size_bytes,
         d.version_number,
-        COALESCE(d.status, 'Requested') AS status,
+        COALESCE(d.status, 'Pending') AS status,
         d.uploaded_at,
-        u.name AS uploader_name,
+        COALESCE(u.name, rr.assigned_to_name, '—') AS uploader_name,
         u.role AS uploader_role
       FROM copc_schema.requirement_records rr
       LEFT JOIN LATERAL (
@@ -103,6 +109,9 @@ const createRequirement = async (req, res) => {
     const requirementName = (req.body.requirement_name || req.body.name || '').trim();
     const category = (req.body.category || '').trim();
     const description = (req.body.description || '').trim();
+    const programId = req.body.program_id || null;
+    const academicYear = (req.body.academic_year || req.body.year || '2026–2027').trim();
+    const responsibleRole = (req.body.responsible_role || req.body.responsible || '').trim();
     const isRequired = req.body.is_required !== undefined ? Boolean(req.body.is_required) : true;
 
     if (!requirementName || !category) {
@@ -118,15 +127,29 @@ const createRequirement = async (req, res) => {
     }
 
     const result = await pool.query(
-      `INSERT INTO copc_schema.requirements (requirement_name, description, category, is_required)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO copc_schema.requirements
+        (requirement_name, description, category, program_id, academic_year, responsible_role, is_required)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
        RETURNING *;`,
-      [requirementName, description || null, category, isRequired]
+      [requirementName, description || null, category, programId, academicYear || null, responsibleRole || null, isRequired]
     );
+
+    const createdReq = result.rows[0];
+    if (req.user?.user_id) {
+      await pool.query(
+        `INSERT INTO copc_schema.activity_logs (user_id, action, description)
+         VALUES ($1, $2, $3);`,
+        [req.user.user_id, 'added a COPC requirement', requirementName]
+      );
+    }
 
     res.status(201).json({
       message: 'Requirement created successfully',
-      requirement: result.rows[0],
+      requirement: {
+        ...createdReq,
+        record_count: 0,
+        approved_count: 0,
+      },
     });
   } catch (err) {
     console.error(err.message);
@@ -144,21 +167,36 @@ const createRequirementRecord = async (req, res) => {
     const recordName = (req.body.record_name || req.body.name || '').trim();
     const description = (req.body.description || '').trim();
     const targetCount = Number(req.body.target_count) || 1;
+    const requirementType = req.body.requirement_type === 'Optional' || req.body.type === 'Optional'
+      ? 'Optional'
+      : 'Required';
+    const assignedToName = (req.body.assigned_to_name || req.body.responsible || '').trim();
+    const recordStatus = req.body.status === 'Inactive' ? 'Inactive' : 'Active';
 
     if (!recordName) {
       return res.status(400).json({ error: 'Record name is required.' });
     }
 
     const result = await pool.query(
-      `INSERT INTO copc_schema.requirement_records (requirement_id, record_name, description, target_count)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO copc_schema.requirement_records
+        (requirement_id, record_name, description, target_count, requirement_type, assigned_to_name, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
        RETURNING *;`,
-      [id, recordName, description || null, targetCount]
+      [id, recordName, description || null, targetCount, requirementType, assignedToName || null, recordStatus]
     );
+
+    const createdRec = result.rows[0];
+    if (req.user?.user_id) {
+      await pool.query(
+        `INSERT INTO copc_schema.activity_logs (user_id, action, description)
+         VALUES ($1, $2, $3);`,
+        [req.user.user_id, 'added a required record', recordName]
+      );
+    }
 
     res.status(201).json({
       message: 'Required record added successfully',
-      record: result.rows[0],
+      record: createdRec,
     });
   } catch (err) {
     console.error(err.message);

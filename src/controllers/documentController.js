@@ -25,12 +25,15 @@ const getAllRecords = async (_req, res) => {
         r.requirement_id,
         r.requirement_name,
         r.category,
+        r.program_id,
+        COALESCE(p.program_name, u.program_name, 'Bachelor of Science in Information Technology') AS program_name,
         u.name AS uploader_name,
         u.role AS uploader_role,
         rev.comments AS latest_remark
       FROM copc_schema.documents d
       JOIN copc_schema.requirement_records rr ON rr.record_id = d.record_id
       JOIN copc_schema.requirements r ON r.requirement_id = rr.requirement_id
+      LEFT JOIN copc_schema.programs p ON p.program_id = r.program_id
       JOIN copc_schema.users u ON u.user_id = d.uploaded_by
       LEFT JOIN LATERAL (
         SELECT comments
@@ -62,12 +65,25 @@ const uploadDocument = async (req, res) => {
 
     let recordId = req.body.record_id;
     const uploadedBy = req.user?.user_id || req.body.uploaded_by;
+    const uploaderRole = req.user?.role || req.body.role || 'Faculty';
     const documentName = (req.body.document_name || req.body.record || req.file.originalname).trim();
     const requirementName = (req.body.requirement || 'Other Requirements').trim();
+    const programName = (req.body.program || req.body.program_name || '').trim();
+    let programId = req.body.program_id || null;
     const notes = (req.body.notes || '').trim();
 
     if (!uploadedBy) {
       return res.status(400).json({ error: 'uploaded_by is required.' });
+    }
+
+    if (!programId && programName) {
+      const progRow = await pool.query(
+        'SELECT program_id FROM copc_schema.programs WHERE LOWER(program_name) = LOWER($1) LIMIT 1;',
+        [programName]
+      );
+      if (progRow.rows.length > 0) {
+        programId = progRow.rows[0].program_id;
+      }
     }
 
     if (!recordId) {
@@ -80,10 +96,10 @@ const uploadDocument = async (req, res) => {
         requirementId = reqRow.rows[0].requirement_id;
       } else {
         const insertedReq = await pool.query(
-          `INSERT INTO copc_schema.requirements (requirement_name, category)
-           VALUES ($1, $2)
+          `INSERT INTO copc_schema.requirements (requirement_name, category, program_id)
+           VALUES ($1, $2, $3)
            RETURNING requirement_id;`,
-          [requirementName, 'Other']
+          [requirementName, 'Other', programId]
         );
         requirementId = insertedReq.rows[0].requirement_id;
       }
@@ -149,13 +165,45 @@ const uploadDocument = async (req, res) => {
 
     const result = await pool.query(query, values);
 
+    const createdDoc = result.rows[0];
+
     await pool.query(
       `INSERT INTO copc_schema.activity_logs (user_id, action, description, related_document_id)
        VALUES ($1, $2, $3, $4);`,
-      [uploadedBy, 'uploaded a document', documentName, result.rows[0].document_id]
+      [
+        uploadedBy,
+        versionNumber > 1 ? 'uploaded a revised document' : 'uploaded a document',
+        documentName,
+        createdDoc.document_id,
+      ]
     );
 
-    res.status(201).json({ message: 'Document uploaded successfully', document: result.rows[0] });
+    // Automatically notify Program Head (for Faculty uploads) and COPC Coordinator
+    const notifyRoles =
+      uploaderRole === 'Faculty'
+        ? ['Program Head', 'COPC Coordinator']
+        : ['COPC Coordinator'];
+    const recipients = await pool.query(
+      `SELECT user_id FROM copc_schema.users
+       WHERE role = ANY($1) AND account_status = 'Active' AND user_id <> $2;`,
+      [notifyRoles, uploadedBy]
+    );
+
+    for (const recipient of recipients.rows) {
+      await pool.query(
+        `INSERT INTO copc_schema.notifications
+          (user_id, title, message, notification_type, related_document_id)
+         VALUES ($1, $2, $3, 'New Submission', $4);`,
+        [
+          recipient.user_id,
+          versionNumber > 1 ? 'Revised Document Submitted' : 'New Document Submission',
+          `${req.user?.name || 'A user'} uploaded ${documentName} (v${versionNumber}).`,
+          createdDoc.document_id,
+        ]
+      );
+    }
+
+    res.status(201).json({ message: 'Document uploaded successfully', document: createdDoc });
   } catch (err) {
     console.error(err.message);
     res.status(500).json({ error: 'Server error while uploading document.' });
@@ -201,15 +249,43 @@ const reviewDocument = async (req, res) => {
 
     const updateDocQuery = `
       UPDATE copc_schema.documents
-      SET status = $1
+      SET status = $1, updated_at = CURRENT_TIMESTAMP
       WHERE document_id = $2
       RETURNING *;
     `;
     const updatedDoc = await pool.query(updateDocQuery, [decision, documentId]);
+    const docRow = updatedDoc.rows[0];
+
+    // Log review activity and notify the document uploader
+    await pool.query(
+      `INSERT INTO copc_schema.activity_logs (user_id, action, description, related_document_id)
+       VALUES ($1, $2, $3, $4);`,
+      [
+        reviewerId,
+        decision === 'Approved' ? 'approved a document' : 'requested a revision',
+        docRow.document_name || docRow.file_name,
+        docRow.document_id,
+      ]
+    );
+
+    if (docRow.uploaded_by && docRow.uploaded_by !== reviewerId) {
+      const notifType = decision === 'Approved' ? 'Document Approval' : 'Revision Request';
+      const notifTitle = decision === 'Approved' ? 'Document Approved' : 'Revision Requested';
+      const notifMsg =
+        decision === 'Approved'
+          ? `Your document "${docRow.document_name || docRow.file_name}" has been approved.`
+          : `Revision requested for "${docRow.document_name || docRow.file_name}": ${comments || 'Please review and resubmit.'}`;
+      await pool.query(
+        `INSERT INTO copc_schema.notifications
+          (user_id, title, message, notification_type, related_document_id)
+         VALUES ($1, $2, $3, $4, $5);`,
+        [docRow.uploaded_by, notifTitle, notifMsg, notifType, docRow.document_id]
+      );
+    }
 
     res.json({
       message: `Document status successfully updated to ${decision}`,
-      document: updatedDoc.rows[0],
+      document: docRow,
       review: reviewResult.rows[0],
     });
   } catch (err) {

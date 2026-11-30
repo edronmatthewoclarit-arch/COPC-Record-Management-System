@@ -17,6 +17,7 @@ const facultyRoutes = require('./src/routes/facultyRoutes');
 const requestRoutes = require('./src/routes/requestRoutes');
 const dashboardRoutes = require('./src/routes/dashboardRoutes');
 const notificationRoutes = require('./src/routes/notificationRoutes');
+const programRoutes = require('./src/routes/programRoutes');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -75,6 +76,7 @@ app.use('/api/requests', requestRoutes);
 app.use('/api/program-head/requests', requestRoutes);
 app.use('/api', dashboardRoutes);
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/programs', programRoutes);
 
 // Global error handler (including Multer upload errors)
 app.use((err, _req, res, _next) => {

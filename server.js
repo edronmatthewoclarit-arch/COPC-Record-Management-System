@@ -90,12 +90,34 @@ app.listen(PORT, () => {
   console.log(`Swagger Docs available at http://localhost:${PORT}/api-docs`);
 });
 
-// Test database connection pool and ensure schema columns exist
-pool.query('SELECT NOW()', async (err, res) => {
-  if (err) {
-    console.error('Database connection error:', err.stack);
-  } else {
-    console.log('Database connected successfully at:', res.rows[0].now);
-    await ensureSchema();
+// Test database connection pool (with retry for cloud private networking startup) and ensure schema exists
+async function initDatabase(retries = 5, delayMs = 2500) {
+  const targetHost = process.env.DATABASE_URL
+    ? (() => {
+        try {
+          return new URL(process.env.DATABASE_URL).host;
+        } catch {
+          return 'invalid DATABASE_URL';
+        }
+      })()
+    : `${process.env.PGHOST || process.env.DB_HOST || 'localhost'}:${process.env.PGPORT || process.env.DB_PORT || 5432}`;
+
+  for (let attempt = 1; attempt <= retries; attempt++) {
+    try {
+      const res = await pool.query('SELECT NOW()');
+      console.log(`Database connected successfully (${targetHost}) at:`, res.rows[0].now);
+      await ensureSchema();
+      return;
+    } catch (err) {
+      console.error(
+        `Database connection attempt ${attempt}/${retries} to ${targetHost} failed:`,
+        err.message || err.code || err
+      );
+      if (attempt < retries) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
+    }
   }
-});
+}
+
+initDatabase();

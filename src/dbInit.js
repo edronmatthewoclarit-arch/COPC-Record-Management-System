@@ -1,10 +1,26 @@
+const fs = require('fs');
+const path = require('path');
 const pool = require('./db');
 
 /**
- * Safely apply non-destructive schema additions so existing databases
- * support all frontend fields without dropping existing data.
+ * Safely apply non-destructive schema additions so fresh cloud databases
+ * (e.g. Railway PostgreSQL) and existing local databases both work seamlessly.
  */
 async function ensureSchema() {
+  try {
+    const check = await pool.query(`SELECT to_regclass('copc_schema.users') AS tbl`);
+    if (!check.rows[0]?.tbl) {
+      const schemaPath = path.join(__dirname, '..', 'database', 'schema.sql');
+      if (fs.existsSync(schemaPath)) {
+        const schemaSql = fs.readFileSync(schemaPath, 'utf8');
+        await pool.query(schemaSql);
+        console.log('Initialized fresh copc_schema from database/schema.sql');
+      }
+    }
+  } catch (err) {
+    console.warn('Initial schema setup notice:', err.message);
+  }
+
   const statements = [
     `ALTER TABLE copc_schema.users ADD COLUMN IF NOT EXISTS contact_number VARCHAR(50);`,
     `ALTER TABLE copc_schema.users ADD COLUMN IF NOT EXISTS office_name VARCHAR(150);`,

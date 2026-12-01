@@ -57,6 +57,7 @@ export function App() {
     return "dashboard";
   });
 
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [notify, setNotify] = useState(false);
   const [notices, setNotices] = useState(initialNotices);
   const [modal, setModal] = useState(null);
@@ -235,17 +236,25 @@ export function App() {
   const currentRequirementName = allRequirements[selectedRequirement]?.name || "";
 
   return (
-    <div className="app">
+    <div className="app hamburger-layout">
       <Header
         role={currentRole}
         user={user}
         onLogout={() => {
+          setSidebarOpen(false);
           logout();
           setPage("dashboard");
         }}
       />
 
-      <Sidebar role={currentRole} page={page} setPage={setPage} />
+      <Sidebar
+        role={currentRole}
+        page={page}
+        setPage={setPage}
+        isOpen={sidebarOpen}
+        onToggle={() => setSidebarOpen((prev) => !prev)}
+        onClose={() => setSidebarOpen(false)}
+      />
 
       <main className="content">
         <div className="page-view" key={page}>

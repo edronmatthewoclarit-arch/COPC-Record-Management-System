@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import UiIcon from "../ui/UiIcon";
 
 const coordinatorNav = [
@@ -31,7 +32,7 @@ const officeRepNav = [
   { id: "settings", label: "Settings", icon: "settings" },
 ];
 
-export function Sidebar({ page, setPage, role }) {
+export function Sidebar({ page, setPage, role, isOpen = false, onToggle, onClose }) {
   const visibleNav =
     role === "COPC Coordinator"
       ? coordinatorNav
@@ -45,44 +46,81 @@ export function Sidebar({ page, setPage, role }) {
               ? officeRepNav
               : programHeadNav;
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape") onClose?.();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onClose]);
+
   return (
-    <aside>
-      <div className="program-card">
-        <span>Assigned program</span>
-        <b>BS Information Technology</b>
-        <small>Academic Year 2026–2027</small>
-      </div>
+    <>
+      <button
+        type="button"
+        className={`sidebar-hamburger-toggle ${isOpen ? "is-open" : ""}`}
+        aria-label={isOpen ? "Close navigation menu" : "Open navigation menu"}
+        aria-expanded={isOpen}
+        onClick={onToggle}
+      >
+        <span className="hamburger-lines" aria-hidden="true">
+          <span />
+          <span />
+          <span />
+        </span>
+      </button>
 
-      <nav>
-        {visibleNav.map((n) => {
-          const isActive =
-            page === n.id ||
-            (n.id === "requirements" &&
-              (page === "requirementDetail" || page === "recordDetail")) ||
-            (n.id === "documents" && page === "documentDetail") ||
-            (n.id === "requests" && page === "requestDetail");
+      <div
+        className={`sidebar-backdrop ${isOpen ? "open" : ""}`}
+        onClick={onClose}
+        aria-hidden="true"
+      />
 
-          return (
-            <button
-              key={n.id}
-              className={isActive ? "active" : ""}
-              onClick={() => setPage(n.id)}
-            >
-              <i>
-                <UiIcon name={n.icon} />
-              </i>
-              {n.label}
-            </button>
-          );
-        })}
-      </nav>
+      <aside
+        className={`sidebar-drawer ${isOpen ? "open" : ""}`}
+        aria-hidden={!isOpen}
+      >
+        <div className="sidebar-drawer-head">
+          <button
+            type="button"
+            className="sidebar-close-btn"
+            aria-label="Close navigation menu"
+            onClick={onClose}
+          >
+            ×
+          </button>
+        </div>
 
-      <div className="sidebar-help">
-        <b>Need assistance?</b>
-        <span>Contact the Records Office</span>
-        <button>View help guide</button>
-      </div>
-    </aside>
+        <nav>
+          {visibleNav.map((n) => {
+            const isActive =
+              page === n.id ||
+              (n.id === "requirements" &&
+                (page === "requirementDetail" || page === "recordDetail")) ||
+              (n.id === "documents" && page === "documentDetail") ||
+              (n.id === "requests" && page === "requestDetail");
+
+            return (
+              <button
+                key={n.id}
+                type="button"
+                className={isActive ? "active" : ""}
+                onClick={() => {
+                  setPage(n.id);
+                  onClose?.();
+                }}
+              >
+                <i>
+                  <UiIcon name={n.icon} />
+                </i>
+                {n.label}
+              </button>
+            );
+          })}
+        </nav>
+      </aside>
+    </>
   );
 }
 

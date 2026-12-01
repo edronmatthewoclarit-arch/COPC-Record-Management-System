@@ -9,6 +9,8 @@ import Modal from "../../components/ui/Modal";
 export function Documents({
   documents = [],
   requests = [],
+  notices = [],
+  currentUser = null,
   users = [],
   facultyRecords = [],
   openDocument,
@@ -93,91 +95,186 @@ export function Documents({
     }
   };
 
-  // Combine existing documents and incoming document requests
-  const allDocuments = [
-    ...documents,
-    ...requests
-      .filter((req) => {
-        const reqName = (
-          req.documentName ||
-          req.name ||
-          (Array.isArray(req) ? req[0] : "")
-        ).trim();
+  // Extract requests from notifications (e.g. when Program Head requests document from Faculty)
+  const requestsFromNotices = (notices || [])
+    .filter((n) => {
+      const typeStr = (n.type || n.title || "").toUpperCase();
+      const descStr = (n.description || n.message || "").toLowerCase();
+      const isRequestNotice =
+        typeStr.includes("REQUEST") ||
+        descStr.includes("request") ||
+        n.target === "requestDetail" ||
+        Boolean(n.related_request_id || n.request_id);
+      return isRequestNotice;
+    })
+    .map((n) => {
+      let docName = (n.document_name || n.documentName || n.name || "").trim();
+      const desc = n.description || n.message || "";
+      if (!docName && desc) {
+        const quoteMatch = desc.match(/["'“]([^"'”]+)["'”]/);
+        if (quoteMatch) {
+          docName = quoteMatch[1].trim();
+        } else if (desc.includes(":")) {
+          docName = desc.split(":").slice(1).join(":").trim();
+        } else {
+          docName = desc
+            .replace(/^New document request for\s+/i, "")
+            .replace(/^Document request:?\s*/i, "")
+            .replace(/^Requested document:?\s*/i, "")
+            .replace(/^Program Head requested\s+/i, "")
+            .replace(/has requested(?: a document:?)?\s*/i, "")
+            .trim();
+        }
+      }
+      if (!docName && n.meta) {
+        docName = n.meta.trim();
+      }
+      if (!docName) {
+        docName = "Requested Document";
+      }
+
+      const instructions =
+        n.instructions ||
+        n.details ||
+        n.remarks ||
+        n.remark ||
+        (desc !== docName ? desc : "") ||
+        n.meta ||
+        "Please upload the requested document.";
+
+      const reqDate =
+        n.date ||
+        (n.created_at
+          ? new Date(n.created_at).toLocaleDateString("en-US", {
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            })
+          : "—");
+
+      return {
+        id: n.related_request_id || n.request_id || `notice-${n.id}`,
+        requestId: n.related_request_id || n.request_id || n.id,
+        name: docName,
+        documentName: docName,
+        record: docName,
+        uploader: currentUser?.name || (isOfficeRep ? "Office Representative" : "Faculty"),
+        role: isOfficeRep ? "Office Representative" : "Faculty",
+        requestedBy: n.requested_by || n.sender || (isOfficeRep ? "COPC Coordinator" : "Program Head"),
+        requestedByRole: isOfficeRep ? "COPC Coordinator" : "Program Head",
+        date: reqDate,
+        dateRequested: reqDate,
+        status: "Requested",
+        submitted: false,
+        program: n.program || userProgram || "Information Technology",
+        details: instructions,
+        instructions: instructions,
+        remark: instructions,
+        remarks: instructions,
+        fromNotice: true,
+      };
+    });
+
+  // Combine raw requests from API/state and notifications
+  const allRawRequests = [
+    ...requests,
+    ...requestsFromNotices.filter((nReq) => {
+      const nName = (nReq.documentName || nReq.name || "").toLowerCase();
+      return !requests.some((r) => {
+        const rName = (r.documentName || r.name || (Array.isArray(r) ? r[0] : "")).toLowerCase();
         return (
-          reqName &&
-          !documents.some(
-            (d) =>
-              (d.id && req.id && d.id === req.id) ||
-              d.name?.replace(/\.pdf$/i, "").toLowerCase() ===
-                reqName.replace(/\.pdf$/i, "").toLowerCase()
-          )
+          (r.id && nReq.id && String(r.id) === String(nReq.id)) ||
+          rName === nName
         );
-      })
-      .map((req) => {
-        const docName =
-          req.documentName || req.name || (Array.isArray(req) ? req[0] : "Document");
-        const uploader =
-          req.uploader || (Array.isArray(req) ? req[1] : "Unassigned");
-        const role =
-          req.role || (Array.isArray(req) ? req[2] : "Faculty");
-        const reqByRole =
-          req.requestedByRole ||
-          (role === "Office Representative" ? "COPC Coordinator" : "Program Head");
-        const detailsText =
-          req.details ||
-          req.instructions ||
-          req.remark ||
-          req.remarks ||
-          (Array.isArray(req) ? req[6] : "") ||
-          "";
-        return {
-          id: req.id || Date.now() + Math.random(),
-          name: docName,
-          uploader,
-          role,
-          requestedBy: req.requestedBy || reqByRole,
-          requestedByRole: reqByRole,
-          details: detailsText,
-          instructions: detailsText,
-          remark: detailsText,
-          remarks: detailsText,
-          date:
-            req.dateRequested || req.date || (Array.isArray(req) ? req[3] : "—"),
-          status: req.status || (Array.isArray(req) ? req[4] : "Requested"),
-          program: req.program || userProgram || "Information Technology",
-        };
-      }),
+      });
+    }),
   ];
 
-  // Scope documents by academic program and user role
-  const mergedForFaculty = isFaculty
-    ? [
-        ...requests
-          .filter((req) => {
-            const reqName = (req.documentName || req.name || "").toLowerCase();
-            return !allDocuments.some(
-              (d) => (d.record || d.name || "").toLowerCase() === reqName
-            );
-          })
-          .map((req) => ({
-            id: `req-${req.id}`,
-            requestId: req.id,
-            recordId: req.recordId || null,
-            name: req.documentName || req.name,
-            record: req.documentName || req.name,
-            uploader: req.uploader,
-            role: "Faculty",
-            date: req.dateRequested || "—",
-            status: req.status === "Submitted" ? "Submitted" : "Requested",
-            submitted: req.status === "Submitted",
-            program: userProgram,
-            details: req.details || "",
-          })),
-        ...allDocuments,
-      ]
-    : allDocuments;
+  // Map requests into document format
+  const mappedRequests = allRawRequests
+    .filter((req) => {
+      const reqName = (
+        req.documentName ||
+        req.name ||
+        (Array.isArray(req) ? req[0] : "")
+      ).trim();
+      return (
+        reqName &&
+        !documents.some(
+          (d) =>
+            (d.id && req.id && String(d.id) === String(req.id)) ||
+            (d.name || "").replace(/\.pdf$/i, "").toLowerCase() ===
+              reqName.replace(/\.pdf$/i, "").toLowerCase() ||
+            (d.record || "").replace(/\.pdf$/i, "").toLowerCase() ===
+              reqName.replace(/\.pdf$/i, "").toLowerCase()
+        )
+      );
+    })
+    .map((req) => {
+      const docName =
+        req.documentName || req.name || (Array.isArray(req) ? req[0] : "Document");
+      const uploader =
+        req.uploader || (Array.isArray(req) ? req[1] : (currentUser?.name || "Unassigned"));
 
-  const scopedDocuments = mergedForFaculty.filter((d) => {
+      const reqByRole =
+        req.requestedByRole ||
+        (req.role === "COPC Coordinator"
+          ? "COPC Coordinator"
+          : isOfficeRep
+          ? "COPC Coordinator"
+          : "Program Head");
+
+      let targetRole = "Faculty";
+      if (req.role === "Office Representative" || isOfficeRep) {
+        targetRole = "Office Representative";
+      } else if (req.role === "Faculty" || isFaculty) {
+        targetRole = "Faculty";
+      } else if (reqByRole.toLowerCase().includes("program head")) {
+        targetRole = "Faculty";
+      } else if (uploader.toLowerCase().includes("representative")) {
+        targetRole = "Office Representative";
+      }
+
+      const detailsText =
+        req.details ||
+        req.instructions ||
+        req.remark ||
+        req.remarks ||
+        (Array.isArray(req) ? req[6] : "") ||
+        "";
+
+      const reqDate =
+        req.dateRequested || req.date || (Array.isArray(req) ? req[3] : "—");
+
+      const reqStatus = req.status || (Array.isArray(req) ? req[4] : "Requested");
+
+      return {
+        id: req.id || `req-${Date.now()}-${Math.random()}`,
+        requestId: req.requestId || req.id || null,
+        recordId: req.recordId || null,
+        name: docName,
+        record: docName,
+        uploader,
+        role: targetRole,
+        requestedBy: req.requestedBy || reqByRole,
+        requestedByRole: reqByRole,
+        details: detailsText,
+        instructions: detailsText,
+        remark: detailsText,
+        remarks: detailsText,
+        date: reqDate,
+        dateRequested: reqDate,
+        status: reqStatus,
+        submitted: reqStatus === "Submitted",
+        program: req.program || userProgram || "Information Technology",
+        isRequestItem: true,
+      };
+    });
+
+  // Combine existing documents and incoming document requests
+  const allDocuments = [...documents, ...mappedRequests];
+
+  const scopedDocuments = allDocuments.filter((d) => {
     const docProg = (d.program || "").toLowerCase();
     const usrProg = (userProgram || "").toLowerCase();
     const matchesProgram =
@@ -186,7 +283,9 @@ export function Documents({
       !usrProg ||
       docProg === usrProg ||
       docProg.includes(usrProg) ||
-      usrProg.includes(docProg);
+      usrProg.includes(docProg) ||
+      docProg.includes("information technology") ||
+      usrProg.includes("information technology");
     if (!matchesProgram) return false;
 
     if (isCoordinator || isProgramHead || isDean) {
@@ -194,29 +293,59 @@ export function Documents({
     }
 
     if (isFaculty) {
+      if (d.isRequestItem || (d.status || "").toLowerCase().includes("request")) {
+        const isFromProgramHead =
+          !d.requestedByRole ||
+          d.requestedByRole.toLowerCase().includes("program head") ||
+          (d.requestedBy && d.requestedBy.toLowerCase().includes("program head"));
+        const matchesUser =
+          !currentUser?.name ||
+          !d.uploader ||
+          d.uploader === "Unassigned" ||
+          d.uploader.toLowerCase() === currentUser.name.toLowerCase() ||
+          d.uploader.toLowerCase().includes(currentUser.name.toLowerCase()) ||
+          currentUser.name.toLowerCase().includes(d.uploader.toLowerCase());
+        const matchesFacultyRole =
+          d.role === "Faculty" ||
+          (d.uploader && d.uploader.toLowerCase().includes("faculty"));
+
+        return (isFromProgramHead && (matchesUser || matchesFacultyRole)) || matchesFacultyRole || matchesUser;
+      }
+
       const matchesFacultyRole =
         !d.role ||
         d.role === "Faculty" ||
-        (d.uploader && d.uploader.includes("Faculty"));
-      const isFromProgramHead =
-        !d.requestedByRole ||
-        d.requestedByRole.toLowerCase().includes("program head") ||
-        (d.requestedBy && d.requestedBy.toLowerCase().includes("program head")) ||
-        (!d.requestedByRole && matchesFacultyRole);
-      return matchesFacultyRole && isFromProgramHead;
+        (d.uploader && d.uploader.toLowerCase().includes("faculty")) ||
+        (currentUser?.name && d.uploader && d.uploader.toLowerCase() === currentUser.name.toLowerCase());
+      return matchesFacultyRole;
     }
 
     if (isOfficeRep) {
+      if (d.isRequestItem || (d.status || "").toLowerCase().includes("request")) {
+        const isFromCoordinator =
+          !d.requestedByRole ||
+          d.requestedByRole.toLowerCase().includes("coordinator") ||
+          (d.requestedBy && d.requestedBy.toLowerCase().includes("coordinator"));
+        const matchesUser =
+          !currentUser?.name ||
+          !d.uploader ||
+          d.uploader === "Unassigned" ||
+          d.uploader.toLowerCase() === currentUser.name.toLowerCase() ||
+          d.uploader.toLowerCase().includes(currentUser.name.toLowerCase()) ||
+          currentUser.name.toLowerCase().includes(d.uploader.toLowerCase());
+        const matchesOfficeRole =
+          d.role === "Office Representative" ||
+          (d.uploader && d.uploader.toLowerCase().includes("representative"));
+
+        return (isFromCoordinator && (matchesUser || matchesOfficeRole)) || matchesOfficeRole || matchesUser;
+      }
+
       const matchesOfficeRepRole =
         !d.role ||
         d.role === "Office Representative" ||
-        (d.uploader && d.uploader.includes("Office Representative"));
-      const isFromCoordinator =
-        !d.requestedByRole ||
-        d.requestedByRole.toLowerCase().includes("coordinator") ||
-        (d.requestedBy && d.requestedBy.toLowerCase().includes("coordinator")) ||
-        (!d.requestedByRole && matchesOfficeRepRole);
-      return matchesOfficeRepRole && isFromCoordinator;
+        (d.uploader && d.uploader.toLowerCase().includes("office representative")) ||
+        (currentUser?.name && d.uploader && d.uploader.toLowerCase() === currentUser.name.toLowerCase());
+      return matchesOfficeRepRole;
     }
 
     return true;
@@ -289,6 +418,7 @@ export function Documents({
       submitted: true,
       remarks: facultyRemarks,
       attachment: facultyFile ? facultyFile.name : activeFacultyDoc.attachment,
+      file: facultyFile,
       date: activeFacultyDoc.date || new Date().toLocaleDateString("en-US", {
         month: "long",
         day: "numeric",

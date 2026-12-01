@@ -239,29 +239,6 @@ export function App() {
       <Header
         role={currentRole}
         user={user}
-        notices={notices}
-        notify={notify}
-        onNotify={() => setNotify((prev) => !prev)}
-        markAll={markAll}
-        openNotice={(notice) => {
-          openNotice(notice);
-          if (notice.related_document_id) {
-            const idx = documents.findIndex((d) => d.id === notice.related_document_id);
-            if (idx !== -1) {
-              setSelectedDocument(idx);
-              setSelectedDocObj(documents[idx]);
-              setPage("documentDetail");
-            } else {
-              setPage("documents");
-            }
-          } else if (notice.related_request_id) {
-            setPage("requests");
-          }
-        }}
-        viewAll={() => {
-          setNotify(false);
-          setPage("notifications");
-        }}
         onLogout={() => {
           logout();
           setPage("dashboard");
@@ -469,6 +446,8 @@ export function App() {
             <Documents
               documents={documents}
               requests={requests}
+              notices={notices}
+              currentUser={user}
               users={users}
               facultyRecords={facultyRecords}
               userRole={currentRole}
@@ -545,11 +524,25 @@ export function App() {
                     return;
                   }
                 }
-                setDocuments((prev) =>
-                  prev.map((d) =>
-                    (updatedDoc.id && d.id === updatedDoc.id) || d.name === updatedDoc.name
-                      ? { ...d, ...updatedDoc }
-                      : d
+                setDocuments((prev) => {
+                  const exists = prev.some(
+                    (d) => (updatedDoc.id && d.id === updatedDoc.id) || d.name === updatedDoc.name
+                  );
+                  if (exists) {
+                    return prev.map((d) =>
+                      (updatedDoc.id && d.id === updatedDoc.id) || d.name === updatedDoc.name
+                        ? { ...d, ...updatedDoc }
+                        : d
+                    );
+                  }
+                  return [updatedDoc, ...prev];
+                });
+                setRequests((prev) =>
+                  prev.map((r) =>
+                    (updatedDoc.requestId && (r.id === updatedDoc.requestId || r.request_id === updatedDoc.requestId)) ||
+                    (r.documentName || r.name) === updatedDoc.name
+                      ? { ...r, status: "Submitted" }
+                      : r
                   )
                 );
                 done(`Document "${(updatedDoc.name || "file").replace(/\.pdf$/i, "")}" submitted successfully.`);

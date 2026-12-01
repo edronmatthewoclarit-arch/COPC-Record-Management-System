@@ -4436,3 +4436,61 @@ aside nav button.active {
 
 
 
+
+
+/* ============================================================
+   Global Filter Popover Visibility & Responsive Positioning Fix
+   Prevents clipping inside table cards across Requirements,
+   Required Records, Documents, and Requests pages.
+   ============================================================ */
+.card.table-card,
+.card.table-card.program-overview-table,
+.card.table-card.documents-workspace,
+.card.table-card.required-records {
+  overflow: visible !important;
+}
+
+.document-toolbar,
+.requirements-table-toolbar,
+.representative-toolbar,
+.toolbar,
+.doc-toolbar-actions,
+.requirements-actions {
+  overflow: visible !important;
+  position: relative;
+  z-index: 50;
+}
+
+.filter-wrap {
+  position: relative;
+  z-index: 70;
+}
+
+.filter-popover,
+.filter-popover.document-filter,
+.filter-popover.record-filter-popover {
+  position: absolute !important;
+  top: calc(100% + 8px) !important;
+  right: 0 !important;
+  left: auto !important;
+  z-index: 9999 !important;
+  width: min(330px, calc(100vw - 32px)) !important;
+  max-height: min(440px, calc(100vh - 180px)) !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.16);
+}
+
+@media (max-width: 640px) {
+  .filter-popover,
+  .filter-popover.document-filter,
+  .filter-popover.record-filter-popover {
+    position: fixed !important;
+    top: auto !important;
+    bottom: 16px !important;
+    left: 16px !important;
+    right: 16px !important;
+    width: auto !important;
+    max-height: 70vh !important;
+  }
+}

@@ -288,12 +288,20 @@ export function Documents({
       usrProg.includes("information technology");
     if (!matchesProgram) return false;
 
-    if (isCoordinator || isProgramHead || isDean) {
+    if (isCoordinator || isDean) {
       return true;
     }
 
+    if (isProgramHead) {
+      const uploaderRole = (d.role || "").toLowerCase();
+      return (
+        uploaderRole === "faculty" ||
+        uploaderRole === "office representative"
+      );
+    }
+
     if (isFaculty) {
-      if (d.isRequestItem || (d.status || "").toLowerCase().includes("request")) {
+      if (d.requestId || d.isRequestItem || (d.status || "").toLowerCase().includes("request")) {
         const isFromProgramHead =
           !d.requestedByRole ||
           d.requestedByRole.toLowerCase().includes("program head") ||
@@ -321,7 +329,7 @@ export function Documents({
     }
 
     if (isOfficeRep) {
-      if (d.isRequestItem || (d.status || "").toLowerCase().includes("request")) {
+      if (d.requestId || d.isRequestItem || (d.status || "").toLowerCase().includes("request")) {
         const isFromCoordinator =
           !d.requestedByRole ||
           d.requestedByRole.toLowerCase().includes("coordinator") ||

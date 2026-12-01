@@ -236,7 +236,7 @@ export function App() {
   const currentRequirementName = allRequirements[selectedRequirement]?.name || "";
 
   return (
-    <div className="app hamburger-layout">
+    <div className={`app hamburger-layout ${sidebarOpen ? "sidebar-is-open" : ""}`}>
       <Header
         role={currentRole}
         user={user}

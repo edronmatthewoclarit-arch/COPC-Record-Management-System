@@ -108,7 +108,7 @@ export function Sidebar({ page, setPage, role, isOpen = false, onToggle, onClose
                 className={isActive ? "active" : ""}
                 onClick={() => {
                   setPage(n.id);
-                  onClose?.();
+                  if (window.innerWidth <= 768) onClose?.();
                 }}
               >
                 <i>

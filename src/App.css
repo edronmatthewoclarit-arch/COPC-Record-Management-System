@@ -4497,9 +4497,10 @@ aside nav button.active {
 
 
 /* ============================================================
-   Hamburger Navigation & Slide-Over Sidebar Drawer Layout
-   Keeps the original top header intact and places the hamburger
-   toggle right below the header where the side panel starts.
+   Hamburger Navigation & Push-Sidebar Layout
+   Matches UI mockup: circular floating hamburger when closed,
+   smooth push-sidebar (no dim overlay on desktop) with clean
+   borderless × close icon when open.
    ============================================================ */
 .app.hamburger-layout > header {
   z-index: 1010 !important;
@@ -4507,12 +4508,12 @@ aside nav button.active {
 
 .sidebar-hamburger-toggle {
   position: fixed;
-  top: 90px;
+  top: 92px;
   left: 16px;
-  width: 42px;
-  height: 42px;
-  border-radius: 10px;
-  border: 1px solid #cbd5e1;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid rgba(15, 23, 42, 0.06);
   background: #ffffff;
   color: #011647;
   display: inline-flex;
@@ -4521,24 +4522,25 @@ aside nav button.active {
   cursor: pointer;
   padding: 0;
   z-index: 980;
-  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08);
-  transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12), 0 1px 3px rgba(15, 23, 42, 0.06);
+  transition: background-color 160ms ease, box-shadow 160ms ease, transform 160ms ease, opacity 160ms ease;
 }
 
 .sidebar-hamburger-toggle:hover {
-  background: #f1f5f9;
-  border-color: #94a3b8;
-  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
+  background: #f8fafc;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16);
+  transform: translateY(-1px);
 }
 
 .sidebar-hamburger-toggle.is-open {
   opacity: 0;
   pointer-events: none;
+  transform: scale(0.85);
 }
 
 .hamburger-lines {
   width: 18px;
-  height: 14px;
+  height: 13px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -4547,41 +4549,36 @@ aside nav button.active {
 .hamburger-lines span {
   display: block;
   width: 100%;
-  height: 2px;
+  height: 1.8px;
   border-radius: 2px;
-  background: #011647;
+  background: #1e293b;
   transition: transform 200ms ease, opacity 160ms ease;
   transform-origin: center;
 }
 
-/* Full-width content area with breathing room for the left hamburger button */
+/* Main content: full-width when closed, smoothly shifts right when sidebar opens on desktop */
 .app.hamburger-layout main.content {
   margin-left: 0 !important;
   width: 100%;
-  padding: 95px 28px 40px 76px;
+  padding: 95px 28px 40px 80px;
+  box-sizing: border-box;
+  transition: margin-left 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding-left 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Backdrop behind open drawer (starts below header) */
+.app.hamburger-layout.sidebar-is-open main.content {
+  margin-left: 280px !important;
+  width: calc(100% - 280px);
+  padding-left: 28px;
+}
+
+/* Backdrop only on small screens where drawer overlays content */
 .sidebar-backdrop {
-  position: fixed;
-  top: 75px;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(15, 23, 42, 0.35);
-  backdrop-filter: blur(2px);
-  z-index: 990;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 220ms ease;
+  display: none;
 }
 
-.sidebar-backdrop.open {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-/* Slide-over sidebar drawer (starts right below header, matches .university-brand width) */
+/* Push sidebar drawer (starts right below header, matches .university-brand width) */
 .app.hamburger-layout aside.sidebar-drawer {
   position: fixed !important;
   top: 75px !important;
@@ -4590,22 +4587,16 @@ aside nav button.active {
   width: 280px !important;
   max-width: 82vw;
   box-sizing: border-box;
-  padding: 14px 14px 20px !important;
+  padding: 10px 16px 20px !important;
   background: #f7fafc !important;
   border-right: 1px solid #e2e8f0 !important;
-  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.18) !important;
+  box-shadow: none !important;
   z-index: 1000 !important;
   transform: translateX(-100%);
   transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
   display: flex !important;
   flex-direction: column;
   overflow-y: auto;
-}
-
-@media (max-width: 1024px) {
-  .app.hamburger-layout aside.sidebar-drawer {
-    width: 220px !important;
-  }
 }
 
 .app.hamburger-layout aside.sidebar-drawer.open {
@@ -4616,27 +4607,20 @@ aside nav button.active {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  padding: 2px 4px 10px;
-  margin-bottom: 6px;
+  padding: 0 2px 8px;
+  margin-bottom: 4px;
   flex: 0 0 auto;
 }
 
-.sidebar-drawer-label {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: #64748b;
-}
-
 .sidebar-close-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  border: 1px solid #e2e8f0;
-  background: #ffffff;
-  color: #334155;
-  font-size: 20px;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: #0f172a;
+  font-size: 22px;
+  font-weight: 500;
   line-height: 1;
   display: inline-flex;
   align-items: center;
@@ -4647,14 +4631,14 @@ aside nav button.active {
 }
 
 .sidebar-close-btn:hover {
-  background: #e2e8f0;
-  color: #0f172a;
+  background: rgba(15, 23, 42, 0.08);
+  color: #011647;
 }
 
 .app.hamburger-layout aside.sidebar-drawer nav {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .app.hamburger-layout aside.sidebar-drawer nav button {
@@ -4662,18 +4646,23 @@ aside nav button.active {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 14px;
-  border-radius: 10px;
+  padding: 11px 16px;
+  border-radius: 12px;
   font-size: 14px;
   font-weight: 600;
   text-align: left;
 }
 
-/* Dark mode support for hamburger toggle & drawer */
+.app.hamburger-layout aside.sidebar-drawer nav button.active {
+  border-radius: 14px;
+}
+
+/* Dark mode support for hamburger toggle & sidebar */
 :root[data-theme="dark"] .sidebar-hamburger-toggle {
   background: #1e293b;
   border-color: #334155;
   color: #f8fafc;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
 }
 
 :root[data-theme="dark"] .sidebar-hamburger-toggle:hover {
@@ -4687,37 +4676,65 @@ aside nav button.active {
 :root[data-theme="dark"] .app.hamburger-layout aside.sidebar-drawer {
   background: #0f172a !important;
   border-right-color: #1e293b !important;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5) !important;
-}
-
-:root[data-theme="dark"] .sidebar-drawer-head {
-  border-bottom-color: #1e293b;
-}
-
-:root[data-theme="dark"] .sidebar-drawer-label {
-  color: #94a3b8;
 }
 
 :root[data-theme="dark"] .sidebar-close-btn {
-  background: #1e293b;
-  border-color: #334155;
   color: #e2e8f0;
 }
 
 :root[data-theme="dark"] .sidebar-close-btn:hover {
-  background: #334155;
+  background: rgba(255, 255, 255, 0.1);
   color: #ffffff;
+}
+
+@media (max-width: 1024px) {
+  .app.hamburger-layout aside.sidebar-drawer {
+    width: 220px !important;
+  }
+
+  .app.hamburger-layout.sidebar-is-open main.content {
+    margin-left: 220px !important;
+    width: calc(100% - 220px);
+  }
 }
 
 @media (max-width: 768px) {
   .sidebar-hamburger-toggle {
     top: 84px;
     left: 12px;
-    width: 38px;
-    height: 38px;
+    width: 40px;
+    height: 40px;
   }
 
-  .app.hamburger-layout main.content {
+  .app.hamburger-layout main.content,
+  .app.hamburger-layout.sidebar-is-open main.content {
+    margin-left: 0 !important;
+    width: 100%;
     padding: 132px 14px 28px 14px;
+  }
+
+  .app.hamburger-layout aside.sidebar-drawer {
+    width: 260px !important;
+    box-shadow: 0 16px 40px rgba(15, 23, 42, 0.22) !important;
+  }
+
+  .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    top: 75px;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(15, 23, 42, 0.35);
+    backdrop-filter: blur(2px);
+    z-index: 990;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 220ms ease;
+  }
+
+  .sidebar-backdrop.open {
+    opacity: 1;
+    pointer-events: auto;
   }
 }

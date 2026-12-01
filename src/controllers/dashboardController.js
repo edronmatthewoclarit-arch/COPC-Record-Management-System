@@ -33,7 +33,6 @@ const getCoordinatorDashboard = async (_req, res) => {
       FROM copc_schema.activity_logs al
       LEFT JOIN copc_schema.users u ON u.user_id = al.user_id
       WHERE u.role IN ('COPC Coordinator', 'Office Representative', 'Dean')
-         OR (u.role = 'Program Head' AND al.action NOT ILIKE '%Faculty%')
       ORDER BY al.created_at DESC
       LIMIT 8;
     `);

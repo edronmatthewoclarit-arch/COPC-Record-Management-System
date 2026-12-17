@@ -16,6 +16,7 @@ export function RequirementDetails({
   openAddRecord,
   openRecord,
   requirements = initialRequirements,
+  documents = [],
   addedRecords = [],
   addedRequirements = [],
   recordOverrides = {},
@@ -42,23 +43,34 @@ export function RequirementDetails({
         if (!active) return;
         const mapped = (detail.records || []).map((rec) => {
           const dt = rec.uploaded_at || rec.updated_at || rec.created_at;
+          const matchedDoc = documents.find(
+            (d) =>
+              (rec.document_id && d.id === rec.document_id) ||
+              (rec.record_id && d.recordId === rec.record_id)
+          );
           return {
             id: rec.record_id,
+            documentId: rec.document_id || matchedDoc?.id || null,
             requirementId: rec.requirement_id,
             name: rec.record_name,
-            file: rec.file_name || null,
-            size: "",
-            assigned: rec.assigned_to_name || rec.uploader_name || "—",
-            role: rec.uploader_role || "",
-            status: rec.status || "Pending",
+            file: rec.file_name || matchedDoc?.name || null,
+            filePath: rec.file_path || matchedDoc?.filePath || null,
+            fileType: rec.file_type || matchedDoc?.fileType || "",
+            size: matchedDoc?.size || "",
+            program: matchedDoc?.program || "",
+            assigned: rec.assigned_to_name || rec.uploader_name || matchedDoc?.uploader || "—",
+            role: rec.uploader_role || matchedDoc?.role || "",
+            status: rec.status || matchedDoc?.status || "Pending",
             updated: dt
               ? new Date(dt).toLocaleDateString("en-US", {
                   month: "short",
                   day: "numeric",
                   year: "numeric",
                 })
-              : "—",
-            version: rec.version_number ? `v${rec.version_number}` : "—",
+              : matchedDoc?.date || "—",
+            version: rec.version_number
+              ? `v${rec.version_number}`
+              : matchedDoc?.version || "—",
           };
         });
         setDbRecords(mapped);
@@ -67,7 +79,7 @@ export function RequirementDetails({
     return () => {
       active = false;
     };
-  }, [requirement?.id, token, addedRecords.length]);
+  }, [requirement?.id, token, addedRecords.length, documents]);
 
   const baseRecords = dbRecords.length > 0
     ? dbRecords
@@ -383,6 +395,7 @@ export function RecordDetails({
   openRevision,
   openApprove,
   record,
+  documents = [],
   parentRequirement,
   onUpdateRecord,
 }) {
@@ -394,6 +407,7 @@ export function RecordDetails({
       openApprove={openApprove}
       source="requirements"
       record={record}
+      documents={documents}
       parentRequirement={parentRequirement}
       onUpdateDocumentStatus={onUpdateRecord}
     />

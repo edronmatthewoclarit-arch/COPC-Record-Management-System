@@ -8,6 +8,7 @@ export function Login({ onLogin }) {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const dropdownRef = useRef(null);
 
   useEffect(() => {
@@ -31,12 +32,16 @@ export function Login({ onLogin }) {
 
   async function submit(event) {
     event.preventDefault();
+    if (submitting) return;
     try {
       setError("");
+      setSubmitting(true);
       const authData = await loginUser({ email, password, role });
       onLogin(authData);
     } catch (err) {
       setError(err.message);
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -64,7 +69,9 @@ export function Login({ onLogin }) {
         </div>
 
         <form onSubmit={submit}>
-          <label htmlFor="login-role">Users</label>
+          <label htmlFor="login-role">
+            Users <span className="req">*</span>
+          </label>
           <div className="role-dropdown" ref={dropdownRef}>
             <button
               id="login-role"
@@ -101,6 +108,7 @@ export function Login({ onLogin }) {
                       onClick={() => {
                         setRole(item);
                         setRoleOpen(false);
+                        if (error) setError("");
                       }}
                     >
                       {item}
@@ -121,7 +129,10 @@ export function Login({ onLogin }) {
               autoComplete="username"
               placeholder="Enter your username"
               value={email}
-              onChange={(event) => setEmail(event.target.value)}
+              onChange={(event) => {
+                setEmail(event.target.value);
+                if (error) setError("");
+              }}
             />
           </div>
 
@@ -135,7 +146,10 @@ export function Login({ onLogin }) {
               autoComplete="current-password"
               placeholder="Enter your password"
               value={password}
-              onChange={(event) => setPassword(event.target.value)}
+              onChange={(event) => {
+                setPassword(event.target.value);
+                if (error) setError("");
+              }}
             />
             <button
               type="button"
@@ -152,8 +166,12 @@ export function Login({ onLogin }) {
             </p>
           )}
 
-          <button className="login-submit" type="submit">
-            Sign in <span aria-hidden="true">→</span>
+          <button className="login-submit" type="submit" disabled={submitting}>
+            {submitting ? "Signing in..." : (
+              <>
+                Sign in <span aria-hidden="true">→</span>
+              </>
+            )}
           </button>
         </form>
 

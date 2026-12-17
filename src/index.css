@@ -2029,6 +2029,18 @@ td small {
   margin-top: 3px
 }
 
+.toast.toast-error {
+  background: #7f1d1d;
+}
+
+.toast.toast-error i {
+  background: #dc2626;
+}
+
+.toast.toast-error span {
+  color: #fecaca;
+}
+
 @media(max-width:1050px) {
   .login {
     grid-template-columns: 1fr

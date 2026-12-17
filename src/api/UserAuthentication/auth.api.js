@@ -41,6 +41,9 @@ export const loginUser = async ({ email, password, role }) => {
     });
 
     const data = response.data;
+    if (!data?.token) {
+      throw new Error("Authentication token missing from server response.");
+    }
     const userObj = data.user || {
       user_id: data.user_id,
       name: data.name || "Account",

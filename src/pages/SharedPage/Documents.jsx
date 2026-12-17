@@ -1,6 +1,6 @@
 import { useState, useRef } from "react";
 import { createPortal } from "react-dom";
-import { initialDocuments } from "../../api/CopcViewAPI/document.api";
+import { initialDocuments, validateDocumentFile } from "../../api/CopcViewAPI/document.api";
 import Badge from "../../components/ui/Badge";
 import PageHead from "../../components/ui/PageHead";
 import UiIcon from "../../components/ui/UiIcon";
@@ -51,6 +51,8 @@ export function Documents({
   const [activeFacultyDoc, setActiveFacultyDoc] = useState(null);
   const [facultyRemarks, setFacultyRemarks] = useState("");
   const [facultyFile, setFacultyFile] = useState(null);
+  const [facultyUploadError, setFacultyUploadError] = useState("");
+  const [facultySubmitting, setFacultySubmitting] = useState(false);
   const facultyFileInputRef = useRef(null);
 
   const getIsoDate = (dateStr) => {
@@ -95,6 +97,13 @@ export function Documents({
     }
   };
 
+  const normalizeDocKey = (val) =>
+    String(val || "")
+      .replace(/\.[a-z0-9]{2,5}$/i, "")
+      .replace(/[.!]+$/, "")
+      .trim()
+      .toLowerCase();
+
   // Extract requests from notifications (e.g. when Program Head requests document from Faculty)
   const requestsFromNotices = (notices || [])
     .filter((n) => {
@@ -126,8 +135,9 @@ export function Documents({
             .trim();
         }
       }
+      docName = docName.replace(/[.!]+$/, "").trim();
       if (!docName && n.meta) {
-        docName = n.meta.trim();
+        docName = n.meta.replace(/[.!]+$/, "").trim();
       }
       if (!docName) {
         docName = "Requested Document";
@@ -179,18 +189,21 @@ export function Documents({
   const allRawRequests = [
     ...requests,
     ...requestsFromNotices.filter((nReq) => {
-      const nName = (nReq.documentName || nReq.name || "").toLowerCase();
+      const nKey = normalizeDocKey(nReq.documentName || nReq.name);
       return !requests.some((r) => {
-        const rName = (r.documentName || r.name || (Array.isArray(r) ? r[0] : "")).toLowerCase();
+        const rKey = normalizeDocKey(
+          r.documentName || r.name || (Array.isArray(r) ? r[0] : "")
+        );
         return (
           (r.id && nReq.id && String(r.id) === String(nReq.id)) ||
-          rName === nName
+          (r.requestId && nReq.requestId && String(r.requestId) === String(nReq.requestId)) ||
+          (nKey && rKey && rKey === nKey)
         );
       });
     }),
   ];
 
-  // Map requests into document format
+  // Map requests into document format (skipping any already represented in uploaded documents)
   const mappedRequests = allRawRequests
     .filter((req) => {
       const reqName = (
@@ -198,19 +211,21 @@ export function Documents({
         req.name ||
         (Array.isArray(req) ? req[0] : "")
       ).trim();
-      return (
-        reqName &&
-        !documents.some(
-          (d) =>
-            (d.id && req.id && String(d.id) === String(req.id)) ||
-            (d.name || "").replace(/\.pdf$/i, "").toLowerCase() ===
-              reqName.replace(/\.pdf$/i, "").toLowerCase() ||
-            (d.record || "").replace(/\.pdf$/i, "").toLowerCase() ===
-              reqName.replace(/\.pdf$/i, "").toLowerCase()
-        )
+      const reqKey = normalizeDocKey(reqName);
+      if (!reqKey) return false;
+      const reqId = req.requestId || req.id;
+
+      const hasMatchingDoc = documents.some(
+        (d) =>
+          (d.id && req.id && String(d.id) === String(req.id)) ||
+          (d.requestId && reqId && String(d.requestId) === String(reqId)) ||
+          (d.recordId && req.recordId && String(d.recordId) === String(req.recordId)) ||
+          normalizeDocKey(d.name) === reqKey ||
+          normalizeDocKey(d.record) === reqKey
       );
+      return !hasMatchingDoc;
     })
-    .map((req) => {
+    .map((req, reqIdx) => {
       const docName =
         req.documentName || req.name || (Array.isArray(req) ? req[0] : "Document");
       const uploader =
@@ -249,7 +264,7 @@ export function Documents({
       const reqStatus = req.status || (Array.isArray(req) ? req[4] : "Requested");
 
       return {
-        id: req.id || `req-${Date.now()}-${Math.random()}`,
+        id: req.id || `req-${normalizeDocKey(docName)}-${reqIdx}`,
         requestId: req.requestId || req.id || null,
         recordId: req.recordId || null,
         name: docName,
@@ -302,6 +317,9 @@ export function Documents({
 
     if (isFaculty) {
       if (d.requestId || d.isRequestItem || (d.status || "").toLowerCase().includes("request")) {
+        if (d.isRequestItem && !d.fromNotice) {
+          return true;
+        }
         const isFromProgramHead =
           !d.requestedByRole ||
           d.requestedByRole.toLowerCase().includes("program head") ||
@@ -330,6 +348,9 @@ export function Documents({
 
     if (isOfficeRep) {
       if (d.requestId || d.isRequestItem || (d.status || "").toLowerCase().includes("request")) {
+        if (d.isRequestItem && !d.fromNotice) {
+          return true;
+        }
         const isFromCoordinator =
           !d.requestedByRole ||
           d.requestedByRole.toLowerCase().includes("coordinator") ||
@@ -418,8 +439,16 @@ export function Documents({
   const activeFilterCount =
     (status !== "All" ? 1 : 0) + (roleFilter !== "All" ? 1 : 0);
 
-  const handleFacultySubmit = () => {
-    if (!activeFacultyDoc) return;
+  const handleFacultySubmit = async () => {
+    if (!activeFacultyDoc || facultySubmitting) return;
+    if (facultyFile) {
+      const validation = validateDocumentFile(facultyFile);
+      if (!validation.valid) {
+        setFacultyUploadError(validation.error);
+        return;
+      }
+    }
+
     const updatedDoc = {
       ...activeFacultyDoc,
       status: "Submitted",
@@ -434,13 +463,26 @@ export function Documents({
       }),
     };
 
-    if (onUpdateDocument) {
-      onUpdateDocument(updatedDoc);
+    setFacultyUploadError("");
+    setFacultySubmitting(true);
+    try {
+      if (onUpdateDocument) {
+        const result = await onUpdateDocument(updatedDoc);
+        if (result?.ok === false) {
+          setFacultyUploadError(result.error || "Failed to upload document.");
+          return;
+        }
+      }
+      setFacultyModalOpen(false);
+      setFacultyRemarks("");
+      setFacultyFile(null);
+      setActiveFacultyDoc(null);
+      setFacultyUploadError("");
+    } catch (err) {
+      setFacultyUploadError(err?.message || "Failed to upload document.");
+    } finally {
+      setFacultySubmitting(false);
     }
-    setFacultyModalOpen(false);
-    setFacultyRemarks("");
-    setFacultyFile(null);
-    setActiveFacultyDoc(null);
   };
 
   const handleRequestSubmit = (e) => {
@@ -690,6 +732,7 @@ export function Documents({
                         setActiveFacultyDoc(d);
                         setFacultyRemarks(d.instructions || d.details || d.remark || d.remarks || "");
                         setFacultyFile(null);
+                        setFacultyUploadError("");
                         setFacultyModalOpen(true);
                       } else {
                         openDocument(d.index !== -1 ? d.index : 0, d);
@@ -770,6 +813,11 @@ export function Documents({
             actionLabel="Send"
           >
             <div className="required-record-form">
+              {facultyUploadError && (
+                <div className="ph-modal-error" style={{ marginBottom: "12px" }}>
+                  {facultyUploadError}
+                </div>
+              )}
               <div className="record-form-group">
                 <label>Document Name</label>
                 <input
@@ -880,6 +928,11 @@ export function Documents({
             actionLabel="Send"
           >
             <div className="required-record-form">
+              {facultyUploadError && (
+                <div className="ph-modal-error" style={{ marginBottom: "12px" }}>
+                  {facultyUploadError}
+                </div>
+              )}
               <div className="record-form-group">
                 <label>Document Name</label>
                 <div className="faculty-doc-preview-input">
@@ -919,11 +972,19 @@ export function Documents({
                   type="file"
                   ref={facultyFileInputRef}
                   style={{ display: "none" }}
-                  accept=".pdf,.doc,.docx,.jpg,.png"
+                  accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
                   onChange={(e) => {
-                    if (e.target.files && e.target.files[0]) {
-                      setFacultyFile(e.target.files[0]);
+                    const selected = e.target.files?.[0];
+                    if (!selected) return;
+                    const validation = validateDocumentFile(selected);
+                    if (!validation.valid) {
+                      setFacultyUploadError(validation.error);
+                      setFacultyFile(null);
+                      e.target.value = "";
+                      return;
                     }
+                    setFacultyUploadError("");
+                    setFacultyFile(selected);
                   }}
                 />
                 <div

@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from "react";
 import mammoth from "mammoth";
-import { initialDocuments } from "../../api/CopcViewAPI/document.api";
+import { initialDocuments, validateDocumentFile } from "../../api/CopcViewAPI/document.api";
 import Modal from "../../components/ui/Modal";
 
 const SERVER_BASE = (
@@ -36,14 +36,17 @@ export function DocumentDetails({
 
   const initialDoc = record
     ? {
-        id: record.id,
+        id: record.documentId || record.id,
+        documentId: record.documentId || null,
         recordId: record.recordId || record.id,
         name: record.file || formatFileName(record.name),
         filePath: record.filePath || null,
         fileType: record.fileType || "",
+        localFile: record.fileObj || (record.file instanceof File ? record.file : null),
         size: record.size || "—",
-        requirement: parentRequirement || "COPC Requirement",
+        requirement: parentRequirement || record.requirement || "COPC Requirement",
         record: record.name || "Compliance Record",
+        program: record.program || "Bachelor of Science in Information Technology",
         uploader: record.assigned || record.uploader || "—",
         role: record.role || "Faculty",
         date: record.updated ? record.updated.split(" • ")[0] : "—",
@@ -54,13 +57,16 @@ export function DocumentDetails({
       }
     : {
         id: base?.id,
+        documentId: base?.documentId || base?.id || null,
         recordId: base?.recordId,
         name: base?.name ? formatFileName(base.name) : "Document.pdf",
         filePath: base?.filePath || null,
         fileType: base?.fileType || "",
+        localFile: base?.file instanceof File ? base.file : null,
         size: base?.size || "—",
         requirement: base?.requirement || parentRequirement || "COPC Requirement",
         record: base?.record || base?.name?.replace(/\.[^.]+$/, "").replace(/_/g, " ") || "Document",
+        program: base?.program || "Bachelor of Science in Information Technology",
         uploader: base?.uploader || "—",
         role: base?.role || "Faculty",
         date: base?.date || "—",
@@ -70,9 +76,25 @@ export function DocumentDetails({
         remark: base?.remark || "",
       };
 
-  const fileUrl = initialDoc.filePath
-    ? `${SERVER_BASE}/${String(initialDoc.filePath).replace(/^\.?\//, "")}`
+  const [localBlobUrl, setLocalBlobUrl] = useState(null);
+  useEffect(() => {
+    if (initialDoc.filePath || !(initialDoc.localFile instanceof File)) {
+      setLocalBlobUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(initialDoc.localFile);
+    setLocalBlobUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [initialDoc.filePath, initialDoc.localFile]);
+
+  const rawFilePath = initialDoc.filePath
+    ? String(initialDoc.filePath).replace(/^\.?\//, "")
     : null;
+  const fileUrl = rawFilePath
+    ? /^https?:\/\//i.test(rawFilePath)
+      ? rawFilePath
+      : `${SERVER_BASE}/${rawFilePath}`
+    : localBlobUrl;
   const extMatch = (initialDoc.name || "").match(/\.([a-z0-9]+)$/i);
   const fileExt = (extMatch ? extMatch[1] : "PDF").toUpperCase();
   const isPdf = fileExt === "PDF" || (initialDoc.fileType || "").includes("pdf");
@@ -119,7 +141,10 @@ export function DocumentDetails({
   const [attachment, setAttachment] = useState(null);
   const [showApproveConfirm, setShowApproveConfirm] = useState(false);
   const [showRevisionModal, setShowRevisionModal] = useState(false);
+  const [revisionUploadError, setRevisionUploadError] = useState("");
   const [toastMessage, setToastMessage] = useState("");
+  const [resubmitError, setResubmitError] = useState("");
+  const [resubmitting, setResubmitting] = useState(false);
 
   const fileInputRef = useRef(null);
 
@@ -168,6 +193,8 @@ export function DocumentDetails({
 
     if (onUpdateDocumentStatus) {
       onUpdateDocumentStatus({
+        id: initialDoc.documentId || initialDoc.id,
+        recordId: initialDoc.recordId,
         name: initialDoc.name,
         status: "Approved",
       });
@@ -193,6 +220,8 @@ export function DocumentDetails({
 
     if (onUpdateDocumentStatus) {
       onUpdateDocumentStatus({
+        id: initialDoc.documentId || initialDoc.id,
+        recordId: initialDoc.recordId,
         name: initialDoc.name,
         status: "For Revision",
         remark: finalRemark,
@@ -213,22 +242,38 @@ export function DocumentDetails({
     }, 4000);
   };
 
+  const applyRevisionAttachment = (file) => {
+    if (!file) return;
+    const validation = validateDocumentFile(file);
+    if (!validation.valid) {
+      setRevisionUploadError(validation.error);
+      setAttachment(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+      return;
+    }
+    setRevisionUploadError("");
+    setAttachment(file);
+  };
+
   const handleFileSelect = (e) => {
     if (e.target.files && e.target.files[0]) {
-      setAttachment(e.target.files[0]);
+      applyRevisionAttachment(e.target.files[0]);
     }
   };
 
   const handleDrop = (e) => {
     e.preventDefault();
     if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      setAttachment(e.dataTransfer.files[0]);
+      applyRevisionAttachment(e.dataTransfer.files[0]);
     }
   };
 
   const removeAttachment = (e) => {
     e.stopPropagation();
     setAttachment(null);
+    setRevisionUploadError("");
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
@@ -309,18 +354,37 @@ export function DocumentDetails({
                   style={{ display: "none" }}
                   onChange={async (e) => {
                     const file = e.target.files?.[0];
-                    if (!file) return;
-                    await onResubmitFile(initialDoc, file);
-                    setCurrentStatus("For Review");
-                    e.target.value = "";
+                    if (!file || resubmitting) return;
+                    const validation = validateDocumentFile(file);
+                    if (!validation.valid) {
+                      setResubmitError(validation.error);
+                      e.target.value = "";
+                      return;
+                    }
+                    setResubmitError("");
+                    setResubmitting(true);
+                    try {
+                      const result = await onResubmitFile(initialDoc, file);
+                      if (result?.ok === false) {
+                        setResubmitError(result.error || "Failed to upload revised file.");
+                        return;
+                      }
+                      setCurrentStatus("For Review");
+                    } catch (err) {
+                      setResubmitError(err?.message || "Failed to upload revised file.");
+                    } finally {
+                      setResubmitting(false);
+                      e.target.value = "";
+                    }
                   }}
                 />
                 <button
                   type="button"
                   className="btn primary"
+                  disabled={resubmitting}
                   onClick={() => resubmitInputRef.current?.click()}
                 >
-                  Upload Revised File
+                  {resubmitting ? "Uploading..." : "Upload Revised File"}
                 </button>
               </>
             )}
@@ -333,6 +397,12 @@ export function DocumentDetails({
           </button>
         </div>
       </div>
+
+      {resubmitError && (
+        <div className="ph-modal-error" role="alert" style={{ marginBottom: "12px" }}>
+          {resubmitError}
+        </div>
+      )}
 
       {/* Main Content Layout */}
       <div className="doc-view-grid">
@@ -436,22 +506,24 @@ export function DocumentDetails({
                 </span>
               </div>
 
-              {isApproved && (
-                <>
-                  <div className="doc-view-meta-row">
-                    <span className="doc-view-meta-label">Requirement</span>
-                    <span className="doc-view-meta-value">
-                      {initialDoc.requirement}
-                    </span>
-                  </div>
-                  <div className="doc-view-meta-row">
-                    <span className="doc-view-meta-label">Required Record</span>
-                    <span className="doc-view-meta-value">
-                      {initialDoc.record}
-                    </span>
-                  </div>
-                </>
-              )}
+              <div className="doc-view-meta-row">
+                <span className="doc-view-meta-label">Requirement</span>
+                <span className="doc-view-meta-value">
+                  {initialDoc.requirement}
+                </span>
+              </div>
+              <div className="doc-view-meta-row">
+                <span className="doc-view-meta-label">Required Record</span>
+                <span className="doc-view-meta-value">
+                  {initialDoc.record}
+                </span>
+              </div>
+              <div className="doc-view-meta-row">
+                <span className="doc-view-meta-label">Program</span>
+                <span className="doc-view-meta-value">
+                  {initialDoc.program}
+                </span>
+              </div>
 
               <div className="doc-view-meta-row">
                 <span className="doc-view-meta-label">Uploaded by</span>
@@ -506,7 +578,10 @@ export function DocumentDetails({
               <button
                 type="button"
                 className="doc-view-btn-revision"
-                onClick={() => setShowRevisionModal(true)}
+                onClick={() => {
+                  setRevisionUploadError("");
+                  setShowRevisionModal(true);
+                }}
               >
                 Revision
               </button>
@@ -544,6 +619,11 @@ export function DocumentDetails({
           actionLabel="Send"
         >
           <div className="required-record-form">
+            {revisionUploadError && (
+              <div className="ph-modal-error" style={{ marginBottom: "12px" }}>
+                {revisionUploadError}
+              </div>
+            )}
             <div className="record-form-group">
               <label>Document Name</label>
               <input
@@ -573,7 +653,7 @@ export function DocumentDetails({
                 ref={fileInputRef}
                 style={{ display: "none" }}
                 onChange={handleFileSelect}
-                accept=".pdf,.doc,.docx,.jpg,.png"
+                accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
               />
               <div
                 className="record-dropzone-box"

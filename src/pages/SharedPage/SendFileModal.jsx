@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { validateDocumentFile } from "../../api/CopcViewAPI/document.api";
 import Modal from "../../components/ui/Modal";
 import UiIcon from "../../components/ui/UiIcon";
 
@@ -28,9 +29,11 @@ export function SendFileModal({
   const [file, setFile] = useState(null);
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     if (e) e.preventDefault();
+    if (submitting) return;
     if (!documentName.trim()) {
       setError("Please provide a document name.");
       return;
@@ -47,6 +50,13 @@ export function SendFileModal({
       setError("Please specify the requirement name.");
       return;
     }
+    if (file) {
+      const validation = validateDocumentFile(file);
+      if (!validation.valid) {
+        setError(validation.error);
+        return;
+      }
+    }
 
     const fileName = file
       ? file.name
@@ -55,21 +65,32 @@ export function SendFileModal({
       ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
       : "1.8 MB";
 
-    onSendFile({
-      name: fileName,
-      documentName: documentName.trim(),
-      record: documentName.trim(),
-      requirement: finalRequirement,
-      program,
-      uploader: uploader.trim(),
-      role,
-      size: fileSize,
-      notes: notes.trim(),
-      file,
-      status: "Revision", // Status should only be approved and revision
-    });
-
-    onClose();
+    setError("");
+    setSubmitting(true);
+    try {
+      const result = await onSendFile({
+        name: fileName,
+        documentName: documentName.trim(),
+        record: documentName.trim(),
+        requirement: finalRequirement,
+        program,
+        uploader: uploader.trim(),
+        role,
+        size: fileSize,
+        notes: notes.trim(),
+        file,
+        status: "Revision", // Status should only be approved and revision
+      });
+      if (result?.ok === false) {
+        setError(result.error || "Failed to upload document.");
+        return;
+      }
+      onClose();
+    } catch (err) {
+      setError(err?.message || "Failed to upload document.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -208,12 +229,19 @@ export function SendFileModal({
                   accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
                   onChange={(e) => {
                     const selected = e.target.files?.[0];
-                    if (selected) {
-                      setFile(selected);
-                      if (!documentName) {
-                        const baseName = selected.name.replace(/\.[^/.]+$/, "");
-                        setDocumentName(baseName.replace(/_/g, " "));
-                      }
+                    if (!selected) return;
+                    const validation = validateDocumentFile(selected);
+                    if (!validation.valid) {
+                      setError(validation.error);
+                      setFile(null);
+                      e.target.value = "";
+                      return;
+                    }
+                    setError("");
+                    setFile(selected);
+                    if (!documentName) {
+                      const baseName = selected.name.replace(/\.[^/.]+$/, "");
+                      setDocumentName(baseName.replace(/_/g, " "));
                     }
                   }}
                 />

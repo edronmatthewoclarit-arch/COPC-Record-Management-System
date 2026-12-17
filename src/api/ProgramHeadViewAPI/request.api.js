@@ -30,8 +30,8 @@ function normalizeRequest(r) {
     requirementId: r.requirement_id ?? null,
     documentName: r.document_name ?? r.documentName ?? r.name,
     name: r.document_name ?? r.documentName ?? r.name,
-    requestedBy: r.requested_by_name ?? "COPC Coordinator",
-    uploader: r.uploader ?? "Unassigned",
+    requestedBy: r.requested_by_name ?? r.requester_name ?? r.requested_by ?? r.requestedBy ?? "COPC Coordinator",
+    uploader: r.uploader ?? r.assigned_to_name ?? "Unassigned",
     role: r.requested_by_role ?? r.role ?? "COPC Coordinator",
     dateRequested: created
       ? created.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
@@ -41,7 +41,6 @@ function normalizeRequest(r) {
       ? updated.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
       : r.lastActivity || "Just now",
     details: r.details ?? r.request_message ?? "",
-    requestedBy: r.requested_by_name ?? r.requester_name ?? r.requested_by ?? r.requestedBy ?? "",
     requestedByRole: r.requester_role ?? r.requested_by_role ?? r.requestedByRole ?? "",
   };
 }
@@ -93,7 +92,11 @@ export const createDocumentRequest = async (data, token) => {
       },
       getAuthHeaders(token)
     );
-    return normalizeRequest(response.data.request || response.data);
+    const created = normalizeRequest(response.data.request || response.data);
+    if ((!created.uploader || created.uploader === "Unassigned") && data.uploader) {
+      created.uploader = data.uploader;
+    }
+    return created;
   } catch (error) {
     const message = error.response?.data?.error || error.message;
     console.error("Error creating document request:", message);

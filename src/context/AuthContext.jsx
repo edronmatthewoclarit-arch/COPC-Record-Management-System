@@ -16,11 +16,20 @@ function readStoredUser() {
 }
 
 function isTokenValid(rawToken) {
-  if (!rawToken) return false;
+  if (!rawToken) {
+    localStorage.removeItem(USER_KEY);
+    return false;
+  }
   try {
     const parts = rawToken.split(".");
-    if (parts.length !== 3) return false;
-    const payload = JSON.parse(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/")));
+    if (parts.length !== 3) {
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(USER_KEY);
+      return false;
+    }
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "=");
+    const payload = JSON.parse(atob(padded));
     if (payload.exp && payload.exp * 1000 <= Date.now()) {
       localStorage.removeItem(TOKEN_KEY);
       localStorage.removeItem(USER_KEY);
@@ -28,6 +37,8 @@ function isTokenValid(rawToken) {
     }
     return true;
   } catch {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
     return false;
   }
 }
@@ -59,13 +70,16 @@ export function AuthProvider({ children }) {
       };
       const nextRole = nextUser.role || authData.role || "COPC Coordinator";
       const nextToken = authData.token || "";
+      if (!nextToken) {
+        return;
+      }
 
       setToken(nextToken);
       setCurrentRole(nextRole);
       setUser(nextUser);
       setLogged(true);
 
-      if (nextToken) localStorage.setItem(TOKEN_KEY, nextToken);
+      localStorage.setItem(TOKEN_KEY, nextToken);
       localStorage.setItem(USER_KEY, JSON.stringify({ ...nextUser, role: nextRole }));
       return;
     }

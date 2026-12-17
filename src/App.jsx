@@ -136,12 +136,22 @@ export function App() {
       getMyRequests(token)
         .then((list) => setRequests(list))
         .catch(() => {});
+      getAllDocuments(token)
+        .then((list) => setDocuments(list))
+        .catch(() => {});
     } else if (page === "documents") {
       getAllDocuments(token)
         .then((list) => setDocuments(list))
         .catch(() => {});
       getMyRequests(token)
         .then((list) => setRequests(list))
+        .catch(() => {});
+    } else if (page === "requirements" || page === "requirementDetail") {
+      getAllRequirements(token)
+        .then((list) => setRequirements(list))
+        .catch(() => {});
+      getAllDocuments(token)
+        .then((list) => setDocuments(list))
         .catch(() => {});
     }
   }, [logged, token, page]);
@@ -184,6 +194,22 @@ export function App() {
   const [requestRecipient, setRequestRecipient] = useState("");
   const [requestRemarks, setRequestRemarks] = useState("");
   const [requestFile, setRequestFile] = useState(null);
+
+  const refreshProgressData = () => {
+    if (!token) return;
+    getAllRequirements(token)
+      .then((list) => setRequirements(list))
+      .catch(() => {});
+    if (currentRole === "COPC Coordinator") {
+      getCoordinatorDashboard(token)
+        .then((dash) => setCoordinatorDashboard(dash))
+        .catch(() => {});
+    } else {
+      getProgramHeadDashboard(token)
+        .then((dash) => setProgramHeadDashboard(dash))
+        .catch(() => {});
+    }
+  };
 
   const done = (message, next) => {
     setModal(null);
@@ -330,6 +356,7 @@ export function App() {
                 setPage("recordDetail");
               }}
               requirements={requirements}
+              documents={documents}
               addedRecords={addedRecords}
               addedRequirements={addedRequirements}
               recordOverrides={recordOverrides}
@@ -341,8 +368,30 @@ export function App() {
             <RecordDetails
               setPage={setPage}
               record={selectedRecord}
+              documents={documents}
               parentRequirement={currentRequirementName}
-              onUpdateRecord={(updated) => {
+              onUpdateRecord={async (updated) => {
+                const docId = updated.id || selectedRecord?.documentId;
+                if (token && docId && updated.status) {
+                  try {
+                    await updateDocumentStatus(
+                      docId,
+                      {
+                        decision: updated.status,
+                        comments: updated.remark || updated.remarks || "",
+                      },
+                      token
+                    );
+                    getAllDocuments(token)
+                      .then((fresh) => setDocuments(fresh))
+                      .catch(() => {});
+                    refreshProgressData();
+                  } catch (err) {
+                    setToast(err.message || "Failed to update record status.");
+                    setTimeout(() => setToast(""), 3500);
+                    return;
+                  }
+                }
                 if (selectedRecord) {
                   setSelectedRecord((prev) => ({ ...prev, ...updated }));
                 }
@@ -378,15 +427,26 @@ export function App() {
                       "document_name",
                       updatedReq.documentName || updatedReq.name || updatedReq.attachment.name
                     );
+                    formData.append(
+                      "requirement",
+                      updatedReq.requirement || "Other Requirements"
+                    );
+                    formData.append(
+                      "program",
+                      updatedReq.program || user?.program || "Bachelor of Science in Information Technology"
+                    );
                     formData.append("notes", updatedReq.instructions || "");
-                    await uploadDocument(formData, token);
+                    const uploaded = await uploadDocument(formData, token);
+                    setDocuments((prev) => [uploaded, ...prev]);
                     getAllDocuments(token)
                       .then((fresh) => setDocuments(fresh))
                       .catch(() => {});
+                    refreshProgressData();
                   } catch (err) {
-                    setToast(err.message || "Failed to upload requested document.");
+                    const msg = err.message || "Failed to upload requested document.";
+                    setToast(msg);
                     setTimeout(() => setToast(""), 3500);
-                    return;
+                    return { ok: false, error: msg };
                   }
                 }
                 if (token && updatedReq.id) {
@@ -414,6 +474,7 @@ export function App() {
                     return r;
                   })
                 );
+                return { ok: true };
               }}
               setToast={setToast}
               onAddRequest={(newReqData) => {
@@ -472,17 +533,28 @@ export function App() {
               }}
               onRequest={currentRole === "Program Head" || currentRole === "Dean" ? async (newReqData) => {
                 const docName = newReqData.documentName.replace(/\.pdf$/i, "").trim();
+                const reqProgram = user?.program || "Bachelor of Science in Information Technology";
                 if (token) {
                   try {
                     const createdReq = await createDocumentRequest(
                       {
                         documentName: docName,
                         uploader: newReqData.uploader,
-                        details: `Requested for ${newReqData.date || "upcoming submission"}`,
+                        details:
+                          newReqData.details ||
+                          newReqData.instructions ||
+                          `Requested for ${newReqData.date || "upcoming submission"}`,
+                        requirement_id: newReqData.requirement_id || null,
+                        record_id: newReqData.record_id || null,
                       },
                       token
                     );
-                    setRequests((prev) => [createdReq, ...prev]);
+                    setRequests((prev) => [
+                      { ...createdReq, program: reqProgram },
+                      ...prev,
+                    ]);
+                    done(`Document request for "${docName}" created.`);
+                    return;
                   } catch (err) {
                     setToast(err.message || "Failed to create document request.");
                     setTimeout(() => setToast(""), 3500);
@@ -498,13 +570,14 @@ export function App() {
                   requestedByRole: "Program Head",
                   date: newReqData.date || "November 13, 2026",
                   status: "Requested",
-                  program: user?.program || "Information Technology",
+                  program: reqProgram,
                 };
 
                 setDocuments((prev) => [newDoc, ...prev]);
                 done(`Document request for "${docName}" created.`);
               } : undefined}
               onUpdateDocument={async (updatedDoc) => {
+                let uploadedDoc = null;
                 if (token && updatedDoc.file) {
                   try {
                     const formData = new FormData();
@@ -516,8 +589,16 @@ export function App() {
                       "document_name",
                       (updatedDoc.name || updatedDoc.file.name).replace(/\.pdf$/i, "")
                     );
+                    formData.append(
+                      "requirement",
+                      updatedDoc.requirement || "Other Requirements"
+                    );
+                    formData.append(
+                      "program",
+                      updatedDoc.program || user?.program || "Bachelor of Science in Information Technology"
+                    );
                     formData.append("notes", updatedDoc.remarks || "");
-                    await uploadDocument(formData, token);
+                    uploadedDoc = await uploadDocument(formData, token);
                     if (updatedDoc.requestId) {
                       await submitRequestDocument(updatedDoc.requestId, null, token).catch(() => {});
                     }
@@ -527,24 +608,34 @@ export function App() {
                     getMyRequests(token)
                       .then((fresh) => setRequests(fresh))
                       .catch(() => {});
+                    refreshProgressData();
                   } catch (err) {
-                    setToast(err.message || "Failed to upload document.");
+                    const msg = err.message || "Failed to upload document.";
+                    setToast(msg);
                     setTimeout(() => setToast(""), 3500);
-                    return;
+                    return { ok: false, error: msg };
                   }
                 }
+                const mergedDoc = uploadedDoc
+                  ? { ...updatedDoc, ...uploadedDoc, requestId: updatedDoc.requestId }
+                  : updatedDoc;
                 setDocuments((prev) => {
                   const exists = prev.some(
-                    (d) => (updatedDoc.id && d.id === updatedDoc.id) || d.name === updatedDoc.name
+                    (d) =>
+                      (mergedDoc.id && d.id === mergedDoc.id) ||
+                      (updatedDoc.id && d.id === updatedDoc.id) ||
+                      d.name === mergedDoc.name
                   );
                   if (exists) {
                     return prev.map((d) =>
-                      (updatedDoc.id && d.id === updatedDoc.id) || d.name === updatedDoc.name
-                        ? { ...d, ...updatedDoc }
+                      (mergedDoc.id && d.id === mergedDoc.id) ||
+                      (updatedDoc.id && d.id === updatedDoc.id) ||
+                      d.name === mergedDoc.name
+                        ? { ...d, ...mergedDoc }
                         : d
                     );
                   }
-                  return [updatedDoc, ...prev];
+                  return [mergedDoc, ...prev];
                 });
                 setRequests((prev) =>
                   prev.map((r) =>
@@ -555,6 +646,7 @@ export function App() {
                   )
                 );
                 done(`Document "${(updatedDoc.name || "file").replace(/\.pdf$/i, "")}" submitted successfully.`);
+                return { ok: true };
               }}
             />
           )}
@@ -626,6 +718,7 @@ export function App() {
                       },
                       token
                     );
+                    refreshProgressData();
                   } catch (err) {
                     setToast(err.message || "Failed to update document status.");
                     setTimeout(() => setToast(""), 3500);
@@ -644,13 +737,17 @@ export function App() {
                 }
               }}
               onResubmitFile={async (docObj, file) => {
-                if (!token) return;
+                if (!token) return { ok: false, error: "You must be signed in to upload." };
                 try {
                   const formData = new FormData();
                   formData.append("file", file);
                   if (docObj.recordId) formData.append("record_id", docObj.recordId);
                   formData.append("document_name", docObj.record || docObj.name);
                   formData.append("requirement", docObj.requirement || "Other Requirements");
+                  formData.append(
+                    "program",
+                    docObj.program || user?.program || "Bachelor of Science in Information Technology"
+                  );
                   const uploaded = await uploadDocument(formData, token);
                   const freshDocs = await getAllDocuments(token).catch(() => null);
                   if (freshDocs) {
@@ -663,10 +760,14 @@ export function App() {
                     ...uploaded,
                     status: "For Review",
                   }));
+                  refreshProgressData();
                   done(`Revised file "${file.name}" submitted successfully.`);
+                  return { ok: true };
                 } catch (err) {
-                  setToast(err.message || "Failed to upload revised file.");
+                  const msg = err.message || "Failed to upload revised file.";
+                  setToast(msg);
                   setTimeout(() => setToast(""), 3500);
+                  return { ok: false, error: msg };
                 }
               }}
             />
@@ -703,15 +804,21 @@ export function App() {
         </div>
       </main>
 
-      {toast && (
-        <div className="toast">
-          <i>✓</i>
-          <div>
-            <b>Notice</b>
-            <span>{toast}</span>
+      {toast && (() => {
+        const isErrorToast =
+          /(failed|error|unable|invalid|unsupported|too large|please\s|missing|cannot|denied|select\s)/i.test(
+            toast
+          );
+        return (
+          <div className={`toast${isErrorToast ? " toast-error" : ""}`}>
+            <i>{isErrorToast ? "!" : "✓"}</i>
+            <div>
+              <b>{isErrorToast ? "Error" : "Notice"}</b>
+              <span>{toast}</span>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {successModal && (
         <Modal
@@ -1261,6 +1368,7 @@ export function App() {
                     { decision: "For Revision", comments: remarkText },
                     token
                   );
+                  refreshProgressData();
                 } catch (err) {
                   setToast(err.message || "Failed to update document status.");
                   setTimeout(() => setToast(""), 3000);
@@ -1329,6 +1437,7 @@ export function App() {
                     { decision: "Approved", comments: approvalRemarks },
                     token
                   );
+                  refreshProgressData();
                 } catch (err) {
                   setToast(err.message || "Failed to approve document.");
                   setTimeout(() => setToast(""), 3000);
@@ -1427,11 +1536,13 @@ export function App() {
                   `File "${uploaded.name || newFileData.name}" sent successfully.`,
                   "documents"
                 );
-                return;
+                refreshProgressData();
+                return { ok: true };
               } catch (err) {
-                setToast(err.message || "Failed to upload document.");
+                const msg = err.message || "Failed to upload document.";
+                setToast(msg);
                 setTimeout(() => setToast(""), 3000);
-                return;
+                return { ok: false, error: msg };
               }
             }
 
@@ -1465,6 +1576,7 @@ export function App() {
               `File "${newDoc.name}" sent successfully to the COPC Coordinator.`,
               "documents"
             );
+            return { ok: true };
           }}
         />
       )}

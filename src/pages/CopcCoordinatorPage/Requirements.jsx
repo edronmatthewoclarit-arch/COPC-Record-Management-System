@@ -64,6 +64,12 @@ export function Requirements({
     })),
   ];
 
+  const formatFilterChip = (key) => {
+    if (key.startsWith("cat:")) return `Category: ${key.slice(4)}`;
+    if (key.startsWith("role:")) return `Role: ${key.slice(5)}`;
+    return key;
+  };
+
   const toggle = (value) =>
     setDraft((items) =>
       items.includes(value)
@@ -78,15 +84,18 @@ export function Requirements({
       String(r.programId) === String(selectedProgram);
     const haystack =
       `${r.name} ${r.uploader} ${r.reviser} ${r.category}`.toLowerCase();
-    const selectedCategories = filters.filter((x) =>
-      categoryOptions.includes(x)
-    );
-    const roles = filters.filter((x) => roleOptions.includes(x));
+    const selectedCategories = filters
+      .filter((x) => x.startsWith("cat:"))
+      .map((x) => x.slice(4));
+    const roles = filters
+      .filter((x) => x.startsWith("role:"))
+      .map((x) => x.slice(5));
+    const reqRole = r.role || r.responsibleRole || "";
     return (
       matchesProgram &&
       haystack.includes(query.toLowerCase()) &&
       (!selectedCategories.length || selectedCategories.includes(r.category)) &&
-      (!roles.length || roles.includes(r.role))
+      (!roles.length || roles.includes(reqRole))
     );
   });
 
@@ -188,30 +197,36 @@ export function Requirements({
 
                   <div className="filter-section">
                     <span>CATEGORY</span>
-                    {categoryOptions.map((x) => (
-                      <label key={x}>
-                        <input
-                          type="checkbox"
-                          checked={draft.includes(x)}
-                          onChange={() => toggle(x)}
-                        />
-                        {x}
-                      </label>
-                    ))}
+                    {categoryOptions.map((x) => {
+                      const key = `cat:${x}`;
+                      return (
+                        <label key={key}>
+                          <input
+                            type="checkbox"
+                            checked={draft.includes(key)}
+                            onChange={() => toggle(key)}
+                          />
+                          {x}
+                        </label>
+                      );
+                    })}
                   </div>
 
                   <div className="filter-section">
                     <span>UPLOADER ROLE</span>
-                    {roleOptions.map((x) => (
-                      <label key={x}>
-                        <input
-                          type="checkbox"
-                          checked={draft.includes(x)}
-                          onChange={() => toggle(x)}
-                        />
-                        {x}
-                      </label>
-                    ))}
+                    {roleOptions.map((x) => {
+                      const key = `role:${x}`;
+                      return (
+                        <label key={key}>
+                          <input
+                            type="checkbox"
+                            checked={draft.includes(key)}
+                            onChange={() => toggle(key)}
+                          />
+                          {x}
+                        </label>
+                      );
+                    })}
                   </div>
 
                   <div className="filter-actions">
@@ -250,7 +265,7 @@ export function Requirements({
                   setDraft((items) => items.filter((v) => v !== x));
                 }}
               >
-                {x} ×
+                {formatFilterChip(x)} ×
               </button>
             ))}
             <button className="clear-all" onClick={clearFilters}>

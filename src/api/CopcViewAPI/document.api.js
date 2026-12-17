@@ -2,6 +2,47 @@ import axios from "axios";
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
 
+export const MAX_DOCUMENT_FILE_SIZE_BYTES = 15 * 1024 * 1024;
+
+const ALLOWED_DOCUMENT_MIME_BY_EXT = {
+  pdf: "application/pdf",
+  doc: "application/msword",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+};
+
+/**
+ * Validate a document file against the backend's 15 MB and MIME/extension rules.
+ * @param {File} file
+ * @returns {{ valid: boolean, error?: string }}
+ */
+export function validateDocumentFile(file) {
+  if (!file) {
+    return { valid: false, error: "Please attach a valid document file." };
+  }
+  const name = String(file.name || "");
+  const dotIdx = name.lastIndexOf(".");
+  const ext = dotIdx > 0 ? name.slice(dotIdx + 1).toLowerCase() : "";
+  const expectedMime = ALLOWED_DOCUMENT_MIME_BY_EXT[ext];
+  const mime = String(file.type || "").toLowerCase();
+
+  if (!expectedMime || !mime || mime !== expectedMime) {
+    return {
+      valid: false,
+      error: "Unsupported file type. Allowed: PDF, DOC, DOCX, JPG, PNG.",
+    };
+  }
+  if (file.size > MAX_DOCUMENT_FILE_SIZE_BYTES) {
+    return {
+      valid: false,
+      error: "File too large. Maximum allowed size is 15 MB.",
+    };
+  }
+  return { valid: true };
+}
+
 const getAuthHeaders = (token) => ({
   headers: {
     ...(token ? { Authorization: `Bearer ${token}` } : {}),

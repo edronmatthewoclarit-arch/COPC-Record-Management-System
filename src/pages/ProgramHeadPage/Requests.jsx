@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import { validateDocumentFile } from "../../api/CopcViewAPI/document.api";
 import { initialProgramHeadRequests } from "../../api/ProgramHeadViewAPI/request.api";
 import { initialFacultyRecords } from "../../api/ProgramHeadViewAPI/faculty.api";
 import Badge from "../../components/ui/Badge";
@@ -30,6 +31,8 @@ export function Requests({
   const [showDocModal, setShowDocModal] = useState(false);
   const [instructions, setInstructions] = useState("");
   const [attachment, setAttachment] = useState(null);
+  const [docUploadError, setDocUploadError] = useState("");
+  const [docSubmitting, setDocSubmitting] = useState(false);
   const fileInputRef = useRef(null);
 
   useEffect(() => {
@@ -63,16 +66,32 @@ export function Requests({
       (Array.isArray(r) ? r[6] : r.instructions || r.details || r.remarks) || "";
     setInstructions(existingInstructions);
     setAttachment(null);
+    setDocUploadError("");
     setShowDocModal(true);
     if (onSelectRequest) {
       onSelectRequest(r);
     }
   };
 
+  const applySelectedAttachment = (file) => {
+    if (!file) return;
+    const validation = validateDocumentFile(file);
+    if (!validation.valid) {
+      setDocUploadError(validation.error);
+      setAttachment(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+      return;
+    }
+    setDocUploadError("");
+    setAttachment(file);
+  };
+
   const handleFileChange = (e) => {
     const file = e.target.files?.[0];
     if (file) {
-      setAttachment(file);
+      applySelectedAttachment(file);
     }
   };
 
@@ -80,56 +99,77 @@ export function Requests({
     e.preventDefault();
     const file = e.dataTransfer.files?.[0];
     if (file) {
-      setAttachment(file);
+      applySelectedAttachment(file);
     }
   };
 
   const removeAttachment = (e) => {
     e.stopPropagation();
     setAttachment(null);
+    setDocUploadError("");
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
   };
 
-  const handleSendRequestedDoc = () => {
-    if (!selectedDocRequest) return;
+  const handleSendRequestedDoc = async () => {
+    if (!selectedDocRequest || docSubmitting) return;
+    if (attachment) {
+      const validation = validateDocumentFile(attachment);
+      if (!validation.valid) {
+        setDocUploadError(validation.error);
+        return;
+      }
+    }
+
     const docName = getDocName(selectedDocRequest) || "Document";
     const reqId = Array.isArray(selectedDocRequest)
       ? selectedDocRequest[0]
       : selectedDocRequest.id || selectedDocRequest.documentName || selectedDocRequest.name;
 
-    setLocalRequests((prev) =>
-      prev.map((item) => {
-        const itemId = Array.isArray(item) ? item[0] : item.id || item.documentName || item.name;
-        if (itemId === reqId) {
-          if (Array.isArray(item)) {
-            const next = [...item];
-            next[4] = "Submitted";
-            next[6] = instructions;
-            return next;
-          }
-          return { ...item, status: "Submitted", instructions };
+    setDocUploadError("");
+    setDocSubmitting(true);
+    try {
+      if (onUpdateRequest) {
+        const result = await onUpdateRequest({
+          ...selectedDocRequest,
+          status: "Submitted",
+          instructions,
+          attachment,
+        });
+        if (result?.ok === false) {
+          setDocUploadError(result.error || "Failed to upload requested document.");
+          return;
         }
-        return item;
-      })
-    );
+      }
 
-    if (onUpdateRequest) {
-      onUpdateRequest({
-        ...selectedDocRequest,
-        status: "Submitted",
-        instructions,
-        attachment,
-      });
+      setLocalRequests((prev) =>
+        prev.map((item) => {
+          const itemId = Array.isArray(item) ? item[0] : item.id || item.documentName || item.name;
+          if (itemId === reqId) {
+            if (Array.isArray(item)) {
+              const next = [...item];
+              next[4] = "Submitted";
+              next[6] = instructions;
+              return next;
+            }
+            return { ...item, status: "Submitted", instructions };
+          }
+          return item;
+        })
+      );
+
+      if (setToast) {
+        setToast(`Document for "${docName}" submitted successfully.`);
+        setTimeout(() => setToast(""), 3500);
+      }
+
+      setShowDocModal(false);
+    } catch (err) {
+      setDocUploadError(err?.message || "Failed to upload requested document.");
+    } finally {
+      setDocSubmitting(false);
     }
-
-    if (setToast) {
-      setToast(`Document for "${docName}" submitted successfully.`);
-      setTimeout(() => setToast(""), 3500);
-    }
-
-    setShowDocModal(false);
   };
 
   return (
@@ -293,6 +333,11 @@ export function Requests({
           }
         >
           <div className="requested-doc-form">
+            {docUploadError && (
+              <div className="ph-modal-error" style={{ marginBottom: "12px" }}>
+                {docUploadError}
+              </div>
+            )}
             <div className="requested-doc-field">
               <label>Requirement</label>
               <div className="requested-doc-input-box">

@@ -158,6 +158,9 @@ export function Login({ onLogin }) {
         </form>
 
         <div className="login-divider" />
+        <p className="demo-disclaimer" style={{ marginTop: "4px", fontSize: "12px" }}>
+          Student Project • Not an official MSU Naawan portal
+        </p>
       </section>
     </div>
   );

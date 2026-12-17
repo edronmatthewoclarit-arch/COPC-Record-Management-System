@@ -10,6 +10,7 @@ export function Modal({
   onClose,
   action,
   actionLabel,
+  actionDisabled = false,
   className = "",
   footer,
   showClose = true,
@@ -87,12 +88,14 @@ export function Modal({
           footer
         ) : (
           <div className="modal-actions">
-            <button className="btn secondary" onClick={onClose}>
+            <button type="button" className="btn secondary" onClick={onClose}>
               Cancel
             </button>
             <button
+              type="button"
               className={`btn ${isLogout ? "logout-confirm" : "primary"}`}
               onClick={action}
+              disabled={actionDisabled}
             >
               {isLogout ? (
                 <UiIcon name="logout" />

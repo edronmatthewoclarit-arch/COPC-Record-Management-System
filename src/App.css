@@ -4744,3 +4744,27 @@ aside nav button.active {
     pointer-events: auto;
   }
 }
+
+.filter-popover .filter-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+}
+
+.filter-popover .filter-actions .btn {
+  min-width: 0 !important;
+  flex: 1 1 0;
+  width: auto;
+  padding: 0 12px;
+  white-space: nowrap;
+}
+
+.btn:disabled,
+.requested-doc-btn-send:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none !important;
+  box-shadow: none !important;
+}

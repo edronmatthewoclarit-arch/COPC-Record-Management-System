@@ -29,6 +29,7 @@ export function SendFileModal({
   const [file, setFile] = useState(null);
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
+  const [fileError, setFileError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e) => {
@@ -50,10 +51,13 @@ export function SendFileModal({
       setError("Please specify the requirement name.");
       return;
     }
+    if (fileError) {
+      return;
+    }
     if (file) {
       const validation = validateDocumentFile(file);
       if (!validation.valid) {
-        setError(validation.error);
+        setFileError(validation.error);
         return;
       }
     }
@@ -101,10 +105,11 @@ export function SendFileModal({
       icon="upload"
       onClose={onClose}
       action={handleSubmit}
-      actionLabel="Send File"
+      actionLabel={submitting ? "Sending..." : "Send File"}
+      actionDisabled={Boolean(fileError || error) || submitting}
     >
       <form onSubmit={handleSubmit} className="send-file-modal-form">
-        {error && <div className="ph-modal-error">{error}</div>}
+        {(fileError || error) && <div className="ph-modal-error">{fileError || error}</div>}
 
         <div className="form-grid modal-form">
           <label className="full">
@@ -212,7 +217,10 @@ export function SendFileModal({
                 <button
                   type="button"
                   className="remove-file-btn"
-                  onClick={() => setFile(null)}
+                  onClick={() => {
+                    setFile(null);
+                    setFileError("");
+                  }}
                 >
                   Remove ×
                 </button>
@@ -232,11 +240,12 @@ export function SendFileModal({
                     if (!selected) return;
                     const validation = validateDocumentFile(selected);
                     if (!validation.valid) {
-                      setError(validation.error);
+                      setFileError(validation.error);
                       setFile(null);
                       e.target.value = "";
                       return;
                     }
+                    setFileError("");
                     setError("");
                     setFile(selected);
                     if (!documentName) {

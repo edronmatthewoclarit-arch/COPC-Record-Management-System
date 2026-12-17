@@ -45,6 +45,7 @@ export function Documents({
   const [requestDate, setRequestDate] = useState("November 13, 2026");
   const [requestInstructions, setRequestInstructions] = useState("");
   const [requestError, setRequestError] = useState("");
+  const [requestSubmitting, setRequestSubmitting] = useState(false);
   const datePickerRef = useRef(null);
 
   const [facultyModalOpen, setFacultyModalOpen] = useState(false);
@@ -203,7 +204,24 @@ export function Documents({
     }),
   ];
 
+  // For Faculty / Office Representative, collapse multiple versions of the same record to the latest entry
+  const contributorDocuments = isContributorRole
+    ? Object.values(
+        documents.reduce((acc, doc) => {
+          const key = doc.recordId
+            ? `rec:${doc.recordId}`
+            : `doc:${normalizeDocKey(doc.record || doc.documentName || doc.name) || doc.id}`;
+          const prev = acc[key];
+          if (!prev || (Number(doc.versionNumber) || 1) >= (Number(prev.versionNumber) || 1)) {
+            acc[key] = doc;
+          }
+          return acc;
+        }, {})
+      )
+    : documents;
+
   // Map requests into document format (skipping any already represented in uploaded documents)
+  const seenRequestKeys = new Set();
   const mappedRequests = allRawRequests
     .filter((req) => {
       const reqName = (
@@ -215,15 +233,25 @@ export function Documents({
       if (!reqKey) return false;
       const reqId = req.requestId || req.id;
 
-      const hasMatchingDoc = documents.some(
+      const hasMatchingDoc = contributorDocuments.some(
         (d) =>
           (d.id && req.id && String(d.id) === String(req.id)) ||
           (d.requestId && reqId && String(d.requestId) === String(reqId)) ||
           (d.recordId && req.recordId && String(d.recordId) === String(req.recordId)) ||
           normalizeDocKey(d.name) === reqKey ||
+          normalizeDocKey(d.documentName) === reqKey ||
           normalizeDocKey(d.record) === reqKey
       );
-      return !hasMatchingDoc;
+      if (hasMatchingDoc) return false;
+
+      const dedupeKey = req.recordId
+        ? `rec:${req.recordId}`
+        : reqId
+        ? `req:${reqId}`
+        : `name:${reqKey}`;
+      if (seenRequestKeys.has(dedupeKey)) return false;
+      seenRequestKeys.add(dedupeKey);
+      return true;
     })
     .map((req, reqIdx) => {
       const docName =
@@ -239,15 +267,20 @@ export function Documents({
           ? "COPC Coordinator"
           : "Program Head");
 
-      let targetRole = "Faculty";
-      if (req.role === "Office Representative" || isOfficeRep) {
-        targetRole = "Office Representative";
-      } else if (req.role === "Faculty" || isFaculty) {
-        targetRole = "Faculty";
-      } else if (reqByRole.toLowerCase().includes("program head")) {
-        targetRole = "Faculty";
-      } else if (uploader.toLowerCase().includes("representative")) {
-        targetRole = "Office Representative";
+      const matchedTargetUser = users.find(
+        (u) => u.name && uploader && u.name.toLowerCase() === uploader.toLowerCase()
+      );
+      let targetRole = matchedTargetUser?.role || "Faculty";
+      if (!matchedTargetUser) {
+        if (req.role === "Office Representative" || isOfficeRep) {
+          targetRole = "Office Representative";
+        } else if (req.role === "Faculty" || isFaculty) {
+          targetRole = "Faculty";
+        } else if (reqByRole.toLowerCase().includes("program head")) {
+          targetRole = "Faculty";
+        } else if (uploader.toLowerCase().includes("representative")) {
+          targetRole = "Office Representative";
+        }
       }
 
       const detailsText =
@@ -287,7 +320,7 @@ export function Documents({
     });
 
   // Combine existing documents and incoming document requests
-  const allDocuments = [...documents, ...mappedRequests];
+  const allDocuments = [...contributorDocuments, ...mappedRequests];
 
   const scopedDocuments = allDocuments.filter((d) => {
     const docProg = (d.program || "").toLowerCase();
@@ -407,26 +440,41 @@ export function Documents({
     { count: revisionCount, label: "For Revision", color: "#b91c1c" },
   ];
 
+  const getContributorDocStatus = (d) => {
+    const raw = (d.status || "").toLowerCase();
+    const isSubmittedDoc =
+      !d.isRequestItem ||
+      Boolean(d.filePath || d.file || d.documentId) ||
+      Boolean(d.submitted) ||
+      raw === "submitted" ||
+      raw === "approved" ||
+      raw === "for review" ||
+      raw === "for revision" ||
+      raw === "revision";
+    if (!isSubmittedDoc) return "Not Submitted";
+    if (raw === "for revision" || raw === "revision") return "For Revision";
+    return "Submitted";
+  };
+
   const filteredDocs = scopedDocuments
     .map((d) => ({
       ...d,
       index: documents.findIndex((orig) => orig === d || (orig.id && orig.id === d.id)),
     }))
     .filter((d) => {
-      const facultyStatus =
-        (d.status || "").toLowerCase() === "submitted" ||
-        (d.status || "").toLowerCase() === "approved" ||
-        d.submitted
-          ? "Submitted"
-          : "Not Submitted";
+      const facultyStatus = getContributorDocStatus(d);
 
-      const matchesQuery = `${d.name} ${d.requirement || ""} ${d.record || ""} ${d.uploader || ""} ${d.role || ""} ${d.program || ""}`
+      const matchesQuery = `${d.name} ${d.documentName || ""} ${d.requirement || ""} ${d.record || ""} ${d.uploader || ""} ${d.role || ""} ${d.program || ""}`
         .toLowerCase()
         .includes(query.toLowerCase());
 
       const matchesStatus =
         status === "All" ||
-        (isContributorRole ? facultyStatus === status : d.status === status);
+        (isContributorRole
+          ? status === "Submitted"
+            ? facultyStatus !== "Not Submitted"
+            : facultyStatus === status
+          : d.status === status);
 
       const matchesRole =
         roleFilter === "All" || (d.role || "") === roleFilter;
@@ -485,8 +533,9 @@ export function Documents({
     }
   };
 
-  const handleRequestSubmit = (e) => {
+  const handleRequestSubmit = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
+    if (requestSubmitting) return;
     if (!requestDocName.trim()) {
       setRequestError("Document name is required.");
       return;
@@ -501,21 +550,38 @@ export function Documents({
       day: "numeric",
       year: "numeric",
     });
+    const cleanUploader = requestUploader.split(/\s+[—–-]\s+/)[0].trim();
+    const matchedUser = users.find(
+      (u) => u.name && u.name.toLowerCase() === cleanUploader.toLowerCase()
+    );
 
-    if (onRequest) {
-      onRequest({
-        documentName: finalDocName,
-        uploader: requestUploader.split(/\s+[—–-]\s+/)[0].trim(),
-        date: finalDate,
-        details: requestInstructions.trim() || `Please upload ${finalDocName}.`,
-        instructions: requestInstructions.trim() || `Please upload ${finalDocName}.`,
-      });
-    }
     setRequestError("");
-    setRequestDocName("");
-    setRequestInstructions("");
-    setRequestUploader("");
-    setRequestModalOpen(false);
+    setRequestSubmitting(true);
+    try {
+      if (onRequest) {
+        const result = await onRequest({
+          documentName: finalDocName,
+          uploader: cleanUploader,
+          assigned_to: matchedUser?.user_id || null,
+          date: finalDate,
+          details: requestInstructions.trim() || `Please upload ${finalDocName}.`,
+          instructions: requestInstructions.trim() || `Please upload ${finalDocName}.`,
+        });
+        if (result?.ok === false) {
+          setRequestError(result.error || "Failed to send document request.");
+          return;
+        }
+      }
+      setRequestError("");
+      setRequestDocName("");
+      setRequestInstructions("");
+      setRequestUploader("");
+      setRequestModalOpen(false);
+    } catch (err) {
+      setRequestError(err?.message || "Failed to send document request.");
+    } finally {
+      setRequestSubmitting(false);
+    }
   };
 
   return (
@@ -713,13 +779,15 @@ export function Documents({
           <tbody>
             {docs.map((d) => {
               const isRequested = (d.status || "").toLowerCase().includes("request");
-              const displayName = d.name ? d.name.replace(/\.pdf$/i, "") : "Document";
-              const facultyStatus =
-                (d.status || "").toLowerCase() === "submitted" ||
-                (d.status || "").toLowerCase() === "approved" ||
-                d.submitted
-                  ? "Submitted"
-                  : "Not Submitted";
+              const rawDisplayTitle = isContributorRole
+                ? d.record || d.documentName || d.name
+                : d.name;
+              const displayName = rawDisplayTitle
+                ? rawDisplayTitle.replace(/\.pdf$/i, "")
+                : "Document";
+              const facultyStatus = getContributorDocStatus(d);
+              const isUnsubmittedContributorRequest =
+                isContributorRole && facultyStatus === "Not Submitted";
               const isClickable = isContributorRole || !isRequested;
 
               return (
@@ -728,7 +796,7 @@ export function Documents({
                   className={`document-row ${isClickable ? "clickable-row" : "not-clickable"}`}
                   onClick={() => {
                     if (isContributorRole) {
-                      if (facultyStatus === "Not Submitted" || isRequested) {
+                      if (isUnsubmittedContributorRequest) {
                         setActiveFacultyDoc(d);
                         setFacultyRemarks(d.instructions || d.details || d.remark || d.remarks || "");
                         setFacultyFile(null);
@@ -808,14 +876,18 @@ export function Documents({
             title="Request"
             className="required-record-modal"
             showClose={false}
-            onClose={() => setRequestModalOpen(false)}
+            onClose={() => {
+              setRequestError("");
+              setRequestModalOpen(false);
+            }}
             action={handleRequestSubmit}
-            actionLabel="Send"
+            actionLabel={requestSubmitting ? "Sending..." : "Send"}
+            actionDisabled={requestSubmitting}
           >
             <div className="required-record-form">
-              {facultyUploadError && (
+              {requestError && (
                 <div className="ph-modal-error" style={{ marginBottom: "12px" }}>
-                  {facultyUploadError}
+                  {requestError}
                 </div>
               )}
               <div className="record-form-group">
@@ -823,17 +895,15 @@ export function Documents({
                 <input
                   className="record-form-input"
                   value={requestDocName}
-                  onChange={(e) => setRequestDocName(e.target.value)}
+                  onChange={(e) => {
+                    setRequestDocName(e.target.value);
+                    if (requestError) setRequestError("");
+                  }}
                   autoFocus
                 />
               </div>
 
               <div className="record-form-group">
-                {requestError && (
-                  <p className="login-error" role="alert" style={{ marginBottom: "8px" }}>
-                    {requestError}
-                  </p>
-                )}
                 <label>Uploader</label>
                 <div className="record-select-wrapper">
                   <select
@@ -923,9 +993,14 @@ export function Documents({
             title="Requested Document"
             className="required-record-modal"
             showClose={false}
-            onClose={() => setFacultyModalOpen(false)}
+            onClose={() => {
+              setFacultyModalOpen(false);
+              setFacultyUploadError("");
+              setFacultyFile(null);
+            }}
             action={handleFacultySubmit}
-            actionLabel="Send"
+            actionLabel={facultySubmitting ? "Sending..." : "Send"}
+            actionDisabled={Boolean(facultyUploadError) || facultySubmitting}
           >
             <div className="required-record-form">
               {facultyUploadError && (
@@ -990,6 +1065,23 @@ export function Documents({
                 <div
                   className="faculty-upload-box"
                   onClick={() => facultyFileInputRef.current?.click()}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const dropped = e.dataTransfer?.files?.[0];
+                    if (!dropped) return;
+                    const validation = validateDocumentFile(dropped);
+                    if (!validation.valid) {
+                      setFacultyUploadError(validation.error);
+                      setFacultyFile(null);
+                      if (facultyFileInputRef.current) {
+                        facultyFileInputRef.current.value = "";
+                      }
+                      return;
+                    }
+                    setFacultyUploadError("");
+                    setFacultyFile(dropped);
+                  }}
                   role="button"
                   tabIndex={0}
                   onKeyDown={(e) => {

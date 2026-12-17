@@ -325,9 +325,10 @@ export function Requests({
               <button
                 type="button"
                 className="requested-doc-btn-send"
+                disabled={Boolean(docUploadError) || docSubmitting}
                 onClick={handleSendRequestedDoc}
               >
-                Send
+                {docSubmitting ? "Sending..." : "Send"}
               </button>
             </div>
           }

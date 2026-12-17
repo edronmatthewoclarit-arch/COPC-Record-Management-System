@@ -141,7 +141,9 @@ export function DocumentDetails({
   const [attachment, setAttachment] = useState(null);
   const [showApproveConfirm, setShowApproveConfirm] = useState(false);
   const [showRevisionModal, setShowRevisionModal] = useState(false);
+  const [approveError, setApproveError] = useState("");
   const [revisionUploadError, setRevisionUploadError] = useState("");
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
   const [resubmitError, setResubmitError] = useState("");
   const [resubmitting, setResubmitting] = useState(false);
@@ -186,60 +188,93 @@ export function DocumentDetails({
     return "Back to Documents";
   };
 
-  const handleConfirmApprove = () => {
-    setCurrentStatus("Approved");
-    setShowApproveConfirm(false);
-    setToastMessage("Document approved successfully.");
+  const handleConfirmApprove = async () => {
+    if (reviewSubmitting) return;
+    setApproveError("");
+    setReviewSubmitting(true);
+    try {
+      if (onUpdateDocumentStatus) {
+        const result = await onUpdateDocumentStatus({
+          id: initialDoc.documentId || initialDoc.id,
+          recordId: initialDoc.recordId,
+          name: initialDoc.name,
+          status: "Approved",
+        });
+        if (result?.ok === false) {
+          setApproveError(result.error || "Failed to approve document.");
+          return;
+        }
+      }
+      setCurrentStatus("Approved");
+      setShowApproveConfirm(false);
+      setToastMessage("Document approved successfully.");
 
-    if (onUpdateDocumentStatus) {
-      onUpdateDocumentStatus({
-        id: initialDoc.documentId || initialDoc.id,
-        recordId: initialDoc.recordId,
-        name: initialDoc.name,
-        status: "Approved",
-      });
-    }
-    if (openApprove) {
-      openApprove({ ...initialDoc, status: "Approved" });
-    }
+      if (openApprove) {
+        openApprove({ ...initialDoc, status: "Approved" });
+      }
 
-    setTimeout(() => {
-      setToastMessage("");
-    }, 4000);
+      setTimeout(() => {
+        setToastMessage("");
+      }, 4000);
+    } catch (err) {
+      setApproveError(err?.message || "Failed to approve document.");
+    } finally {
+      setReviewSubmitting(false);
+    }
   };
 
-  const handleConfirmRevision = () => {
+  const handleConfirmRevision = async () => {
+    if (reviewSubmitting) return;
+    if (attachment) {
+      const validation = validateDocumentFile(attachment);
+      if (!validation.valid) {
+        setRevisionUploadError(validation.error);
+        return;
+      }
+    }
     const finalRemark = remarks.trim() || "Please revise and resubmit.";
-    setCurrentStatus("For Revision");
-    setShowRevisionModal(false);
-    setToastMessage(
-      attachment
-        ? `Revision request submitted with remarks and attached file (${attachment.name}).`
-        : "Revision request submitted with remarks."
-    );
+    setRevisionUploadError("");
+    setReviewSubmitting(true);
+    try {
+      if (onUpdateDocumentStatus) {
+        const result = await onUpdateDocumentStatus({
+          id: initialDoc.documentId || initialDoc.id,
+          recordId: initialDoc.recordId,
+          name: initialDoc.name,
+          status: "For Revision",
+          remark: finalRemark,
+          attachment: attachment ? attachment.name : null,
+        });
+        if (result?.ok === false) {
+          setRevisionUploadError(result.error || "Failed to request revision.");
+          return;
+        }
+      }
+      setCurrentStatus("For Revision");
+      setShowRevisionModal(false);
+      setToastMessage(
+        attachment
+          ? `Revision request submitted with remarks and attached file (${attachment.name}).`
+          : "Revision request submitted with remarks."
+      );
 
-    if (onUpdateDocumentStatus) {
-      onUpdateDocumentStatus({
-        id: initialDoc.documentId || initialDoc.id,
-        recordId: initialDoc.recordId,
-        name: initialDoc.name,
-        status: "For Revision",
-        remark: finalRemark,
-        attachment: attachment ? attachment.name : null,
-      });
-    }
-    if (openRevision) {
-      openRevision({
-        ...initialDoc,
-        status: "For Revision",
-        remark: finalRemark,
-        attachment: attachment ? attachment.name : null,
-      });
-    }
+      if (openRevision) {
+        openRevision({
+          ...initialDoc,
+          status: "For Revision",
+          remark: finalRemark,
+          attachment: attachment ? attachment.name : null,
+        });
+      }
 
-    setTimeout(() => {
-      setToastMessage("");
-    }, 4000);
+      setTimeout(() => {
+        setToastMessage("");
+      }, 4000);
+    } catch (err) {
+      setRevisionUploadError(err?.message || "Failed to request revision.");
+    } finally {
+      setReviewSubmitting(false);
+    }
   };
 
   const applyRevisionAttachment = (file) => {
@@ -571,7 +606,10 @@ export function DocumentDetails({
               <button
                 type="button"
                 className="doc-view-btn-approve"
-                onClick={() => setShowApproveConfirm(true)}
+                onClick={() => {
+                  setApproveError("");
+                  setShowApproveConfirm(true);
+                }}
               >
                 Approve
               </button>
@@ -598,9 +636,15 @@ export function DocumentDetails({
           onClose={() => setShowApproveConfirm(false)}
           showClose={false}
           action={handleConfirmApprove}
-          actionLabel="Approve"
+          actionLabel={reviewSubmitting ? "Approving..." : "Approve"}
+          actionDisabled={reviewSubmitting}
         >
           <div className="required-record-form">
+            {approveError && (
+              <div className="ph-modal-error" style={{ marginBottom: "12px" }}>
+                {approveError}
+              </div>
+            )}
             <p style={{ margin: "4px 0 12px", fontSize: "14.5px", lineHeight: "1.55", color: "#334155" }}>
               Are you sure you want to approve <strong>{initialDoc.name}</strong> as a verified COPC compliance document?
             </p>
@@ -616,7 +660,8 @@ export function DocumentDetails({
           onClose={() => setShowRevisionModal(false)}
           showClose={false}
           action={handleConfirmRevision}
-          actionLabel="Send"
+          actionLabel={reviewSubmitting ? "Sending..." : "Send"}
+          actionDisabled={Boolean(revisionUploadError) || reviewSubmitting}
         >
           <div className="required-record-form">
             {revisionUploadError && (

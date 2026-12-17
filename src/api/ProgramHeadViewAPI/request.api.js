@@ -86,6 +86,7 @@ export const createDocumentRequest = async (data, token) => {
       {
         document_name: data.documentName || data.document_name,
         uploader: data.uploader,
+        assigned_to: data.assigned_to || null,
         details: data.details || data.request_message,
         requirement_id: data.requirement_id || null,
         record_id: data.record_id || null,

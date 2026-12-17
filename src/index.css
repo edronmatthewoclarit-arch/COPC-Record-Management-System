@@ -2990,7 +2990,7 @@ nav button.active {
   height: 40px
 }
 
-.requirements-actions .btn {
+.requirements-actions > .btn {
   min-width: 170px
 }
 

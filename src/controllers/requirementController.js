@@ -70,6 +70,8 @@ const getRequirementById = async (req, res) => {
         rr.updated_at,
         d.document_id,
         d.file_name,
+        d.file_path,
+        d.file_type,
         d.file_size_bytes,
         d.version_number,
         COALESCE(

@@ -40,7 +40,6 @@ export const roleOptions = [
   "Program Head",
   "Faculty",
   "Office Representative",
-  "Dean",
 ];
 
 function normalizeRequirement(r) {

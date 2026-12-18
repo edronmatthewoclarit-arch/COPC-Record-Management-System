@@ -361,7 +361,16 @@ export function App() {
                     (u) => u.name.toLowerCase() === cleanName.toLowerCase()
                   );
                   if (matchedUser) {
-                    setRequestRecipient(`${matchedUser.name} — ${matchedUser.role}`);
+                    setRequestRecipient(
+                      currentRole === "COPC Coordinator" && matchedUser.role === "Dean"
+                        ? ""
+                        : `${matchedUser.name} — ${matchedUser.role}`
+                    );
+                  } else if (
+                    currentRole === "COPC Coordinator" &&
+                    targetRecord.role === "Dean"
+                  ) {
+                    setRequestRecipient("");
                   } else {
                     const roleSuffix = targetRecord.role ? ` — ${targetRecord.role}` : "";
                     setRequestRecipient(`${cleanName}${roleSuffix}`);
@@ -1135,12 +1144,12 @@ export function App() {
                           u.account_status !== "Inactive" &&
                           (currentRole !== "COPC Coordinator" ||
                             u.role === "Program Head" ||
-                            u.role === "Office Representative" ||
-                            u.role === "Dean")
+                            u.role === "Office Representative")
                       )
                       .some(
                         (u) => `${u.name} — ${u.role}` === requestRecipient
-                      ) && (
+                      ) &&
+                    !(currentRole === "COPC Coordinator" && requestRecipient.includes("Dean")) && (
                       <option value={requestRecipient}>
                         {requestRecipient}
                       </option>
@@ -1151,8 +1160,7 @@ export function App() {
                         u.account_status !== "Inactive" &&
                         (currentRole !== "COPC Coordinator" ||
                           u.role === "Program Head" ||
-                          u.role === "Office Representative" ||
-                          u.role === "Dean")
+                          u.role === "Office Representative")
                     )
                     .map((u) => {
                       const label = `${u.name} — ${u.role}`;
@@ -1396,13 +1404,22 @@ export function App() {
           action={async () => {
             if (newRecord.name.trim()) {
               const parentReq = allRequirements[selectedRequirement];
+              const fallbackUser = users.find(
+                (u) =>
+                  u.account_status !== "Inactive" &&
+                  (currentRole !== "COPC Coordinator" ||
+                    u.role === "Program Head" ||
+                    u.role === "Office Representative")
+              );
               const recordPayload = {
                 ...newRecord,
                 requirementId: parentReq?.id || null,
                 name: newRecord.name.trim(),
                 responsible:
                   newRecord.responsible ||
-                  (users[0] ? `${users[0].name} - ${users[0].role}` : "Unassigned"),
+                  (fallbackUser
+                    ? `${fallbackUser.name} - ${fallbackUser.role}`
+                    : "Unassigned"),
                 status: "Pending",
                 type: "Required",
               };
@@ -1478,8 +1495,7 @@ export function App() {
                         u.account_status !== "Inactive" &&
                         (currentRole !== "COPC Coordinator" ||
                           u.role === "Program Head" ||
-                          u.role === "Office Representative" ||
-                          u.role === "Dean")
+                          u.role === "Office Representative")
                     )
                     .map((u) => {
                       const label = `${u.name} - ${u.role}`;

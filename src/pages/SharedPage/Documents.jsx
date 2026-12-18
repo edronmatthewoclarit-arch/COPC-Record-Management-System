@@ -678,13 +678,21 @@ export function Documents({
                   {(isCoordinator || isProgramHead || isDean) && (
                     <div className="filter-section">
                       <span>SUBMITTER ROLE</span>
-                      {[
-                        "All",
-                        "Dean",
-                        "Faculty",
-                        "Office Representative",
-                        "Program Head",
-                      ].map((r) => (
+                      {(isCoordinator
+                        ? [
+                            "All",
+                            "Faculty",
+                            "Office Representative",
+                            "Program Head",
+                          ]
+                        : [
+                            "All",
+                            "Dean",
+                            "Faculty",
+                            "Office Representative",
+                            "Program Head",
+                          ]
+                      ).map((r) => (
                         <label key={r}>
                           <input
                             type="radio"

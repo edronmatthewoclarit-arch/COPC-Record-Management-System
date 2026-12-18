@@ -70,7 +70,7 @@ export function Login({ onLogin }) {
 
         <form onSubmit={submit}>
           <label htmlFor="login-role">
-            Users <span className="req">*</span>
+            Users <span style={{ fontWeight: 400, opacity: 0.7 }}>(Auto-detect or select)</span>
           </label>
           <div className="role-dropdown" ref={dropdownRef}>
             <button
@@ -82,7 +82,7 @@ export function Login({ onLogin }) {
               onClick={() => setRoleOpen((prev) => !prev)}
             >
               <span className={role ? "selected" : "placeholder"}>
-                {role || "Users"}
+                {role || "Auto-detect role"}
               </span>
               <svg
                 className="role-chevron"
@@ -100,6 +100,19 @@ export function Login({ onLogin }) {
 
             {roleOpen && (
               <ul className="role-dropdown-menu" role="listbox">
+                <li role="option" aria-selected={role === ""}>
+                  <button
+                    type="button"
+                    className={`role-dropdown-option ${role === "" ? "active" : ""}`}
+                    onClick={() => {
+                      setRole("");
+                      setRoleOpen(false);
+                      if (error) setError("");
+                    }}
+                  >
+                    Auto-detect role
+                  </button>
+                </li>
                 {ROLES.map((item) => (
                   <li key={item} role="option" aria-selected={role === item}>
                     <button

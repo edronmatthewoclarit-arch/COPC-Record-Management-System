@@ -21,11 +21,8 @@ function getInitials(name = "Account") {
  * Authenticate a user and retrieve their session & JWT token
  * @param {Object} credentials - { email, password, role }
  */
-export const loginUser = async ({ email, password, role }) => {
+export const loginUser = async ({ email, password, role = "" }) => {
   try {
-    if (!role) {
-      throw new Error("Select a user role.");
-    }
     const normalizedEmail = email.trim().toLowerCase();
     if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       throw new Error("Enter a valid email address.");
@@ -34,11 +31,13 @@ export const loginUser = async ({ email, password, role }) => {
       throw new Error("Enter your password.");
     }
 
-    const response = await axios.post(`${BASE_URL}/auth/login`, {
+    const payload = {
       email: normalizedEmail,
       password,
-      role,
-    });
+      ...(role ? { role } : {}),
+    };
+
+    const response = await axios.post(`${BASE_URL}/auth/login`, payload);
 
     const data = response.data;
     if (!data?.token) {
@@ -51,6 +50,9 @@ export const loginUser = async ({ email, password, role }) => {
       role: data.role || role,
       profile_photo: data.profile_photo || null,
     };
+    if (!userObj.role) {
+      throw new Error("Unable to detect account role from server response.");
+    }
 
     return {
       token: data.token,

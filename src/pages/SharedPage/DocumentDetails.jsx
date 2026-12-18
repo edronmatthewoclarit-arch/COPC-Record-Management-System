@@ -244,6 +244,8 @@ export function DocumentDetails({
   const fileInputRef = useRef(null);
 
   const isApproved = currentStatus === "Approved";
+  const canReview =
+    userRole !== "Faculty" && userRole !== "Office Representative";
 
   const handleBack = () => {
     if (source === "requirements" || parentRequirement) {
@@ -702,7 +704,7 @@ export function DocumentDetails({
           </div>
 
           {/* Action Buttons for Review / Needs Approval */}
-          {!isApproved && (
+          {canReview && !isApproved && (
             <div className="doc-view-bottom-actions">
               <button
                 type="button"

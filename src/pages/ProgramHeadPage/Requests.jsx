@@ -40,7 +40,13 @@ export function Requests({
   }, [requests]);
 
   const getDocName = (r) => (Array.isArray(r) ? r[0] : r.title || r.documentName || r.name);
-  const getUploader = (r) => (Array.isArray(r) ? r[1] : r.requestedBy || r.uploader);
+  const getUploader = (r) => {
+    if (Array.isArray(r)) return r[1];
+    if (r.requestedByRole === "Program Head") {
+      return r.uploader || "Unassigned";
+    }
+    return r.requestedBy || r.uploader;
+  };
   const getDate = (r) => (Array.isArray(r) ? r[3] : r.dateRequested || r.date);
   const getStatus = (r) => (Array.isArray(r) ? r[4] : r.status);
   const getRequirement = (r) =>

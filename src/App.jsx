@@ -34,6 +34,21 @@ import Review from "./pages/CopcCoordinatorPage/Review";
 import Settings from "./pages/SharedPage/Settings";
 import UserDashboard from "./pages/ProgramHeadPage/UserDashboard";
 
+function mergeServerRequests(serverList, prevList = [], role = "") {
+  if (role !== "Program Head") return serverList;
+  const serverIds = new Set(
+    serverList.map((item) => String(item.id || item.request_id || ""))
+  );
+  const outgoingPreserved = prevList.filter(
+    (item) =>
+      item &&
+      !Array.isArray(item) &&
+      item.requestedByRole === "Program Head" &&
+      !serverIds.has(String(item.id || item.request_id || ""))
+  );
+  return [...outgoingPreserved, ...serverList];
+}
+
 export function App() {
   const { logged, token, currentRole, user, login, logout, updateUser } = useAuth();
 
@@ -134,7 +149,7 @@ export function App() {
       }
     } else if (page === "requests") {
       getMyRequests(token)
-        .then((list) => setRequests(list))
+        .then((list) => setRequests((prev) => mergeServerRequests(list, prev, currentRole)))
         .catch(() => {});
       getAllDocuments(token)
         .then((list) => setDocuments(list))
@@ -144,7 +159,7 @@ export function App() {
         .then((list) => setDocuments(list))
         .catch(() => {});
       getMyRequests(token)
-        .then((list) => setRequests(list))
+        .then((list) => setRequests((prev) => mergeServerRequests(list, prev, currentRole)))
         .catch(() => {});
     } else if (page === "requirements" || page === "requirementDetail") {
       getAllRequirements(token)
@@ -374,6 +389,7 @@ export function App() {
               record={selectedRecord}
               documents={documents}
               parentRequirement={currentRequirementName}
+              token={token}
               onUpdateRecord={async (updated) => {
                 const docId = updated.id || selectedRecord?.documentId;
                 if (token && docId && updated.status) {
@@ -570,7 +586,12 @@ export function App() {
                       token
                     );
                     setRequests((prev) => [
-                      { ...createdReq, program: reqProgram },
+                      {
+                        ...createdReq,
+                        requestedBy: user?.name || currentRole,
+                        requestedByRole: currentRole,
+                        program: reqProgram,
+                      },
                       ...prev,
                     ]);
                     done(`Document request for "${docName}" created.`);
@@ -739,6 +760,7 @@ export function App() {
               document={selectedDocObj}
               documents={documents}
               userRole={currentRole}
+              token={token}
               setPage={setPage}
               source={
                 currentRole === "Program Head" || currentRole === "Dean"
@@ -795,15 +817,38 @@ export function App() {
                     docObj.program || user?.program || "Bachelor of Science in Information Technology"
                   );
                   const uploaded = await uploadDocument(formData, token);
+                  const stableTitle = docObj.record || docObj.documentName || docObj.name;
                   const freshDocs = await getAllDocuments(token).catch(() => null);
                   if (freshDocs) {
                     setDocuments(freshDocs);
                   } else {
-                    setDocuments((prev) => [uploaded, ...prev]);
+                    setDocuments((prev) => [
+                      {
+                        ...uploaded,
+                        record: uploaded.record && uploaded.record !== uploaded.fileName ? uploaded.record : stableTitle,
+                        documentName: stableTitle || uploaded.documentName,
+                      },
+                      ...prev.filter(
+                        (d) =>
+                          d.id !== uploaded.id &&
+                          (!uploaded.recordId || d.recordId !== uploaded.recordId)
+                      ),
+                    ]);
                   }
+                  setRequests((prev) =>
+                    prev.map((r) =>
+                      (docObj.requestId && (r.id === docObj.requestId || r.request_id === docObj.requestId)) ||
+                      (docObj.recordId && r.recordId === docObj.recordId) ||
+                      (r.documentName || r.name) === stableTitle
+                        ? { ...r, status: "Submitted" }
+                        : r
+                    )
+                  );
                   setSelectedDocObj((prev) => ({
                     ...prev,
                     ...uploaded,
+                    record: uploaded.record && uploaded.record !== uploaded.fileName ? uploaded.record : stableTitle,
+                    documentName: stableTitle || uploaded.documentName,
                     status: "For Review",
                   }));
                   refreshProgressData();

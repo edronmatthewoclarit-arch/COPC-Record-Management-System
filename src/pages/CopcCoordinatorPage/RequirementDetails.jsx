@@ -397,6 +397,7 @@ export function RecordDetails({
   record,
   documents = [],
   parentRequirement,
+  token = "",
   onUpdateRecord,
 }) {
   return (
@@ -409,6 +410,7 @@ export function RecordDetails({
       record={record}
       documents={documents}
       parentRequirement={parentRequirement}
+      token={token}
       onUpdateDocumentStatus={onUpdateRecord}
     />
   );

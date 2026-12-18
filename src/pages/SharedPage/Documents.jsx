@@ -204,21 +204,19 @@ export function Documents({
     }),
   ];
 
-  // For Faculty / Office Representative, collapse multiple versions of the same record to the latest entry
-  const contributorDocuments = isContributorRole
-    ? Object.values(
-        documents.reduce((acc, doc) => {
-          const key = doc.recordId
-            ? `rec:${doc.recordId}`
-            : `doc:${normalizeDocKey(doc.record || doc.documentName || doc.name) || doc.id}`;
-          const prev = acc[key];
-          if (!prev || (Number(doc.versionNumber) || 1) >= (Number(prev.versionNumber) || 1)) {
-            acc[key] = doc;
-          }
-          return acc;
-        }, {})
-      )
-    : documents;
+  // Collapse multiple versions of the same record to the latest version across all roles
+  const latestDocuments = Object.values(
+    documents.reduce((acc, doc) => {
+      const key = doc.recordId
+        ? `rec:${doc.recordId}`
+        : `doc:${normalizeDocKey(doc.record || doc.documentName || doc.name) || doc.id}`;
+      const prev = acc[key];
+      if (!prev || (Number(doc.versionNumber) || 1) >= (Number(prev.versionNumber) || 1)) {
+        acc[key] = doc;
+      }
+      return acc;
+    }, {})
+  );
 
   // Map requests into document format (skipping any already represented in uploaded documents)
   const seenRequestKeys = new Set();
@@ -233,7 +231,7 @@ export function Documents({
       if (!reqKey) return false;
       const reqId = req.requestId || req.id;
 
-      const hasMatchingDoc = contributorDocuments.some(
+      const hasMatchingDoc = latestDocuments.some(
         (d) =>
           (d.id && req.id && String(d.id) === String(req.id)) ||
           (d.requestId && reqId && String(d.requestId) === String(reqId)) ||
@@ -320,7 +318,7 @@ export function Documents({
     });
 
   // Combine existing documents and incoming document requests
-  const allDocuments = [...contributorDocuments, ...mappedRequests];
+  const allDocuments = [...latestDocuments, ...mappedRequests];
 
   const scopedDocuments = allDocuments.filter((d) => {
     const docProg = (d.program || "").toLowerCase();

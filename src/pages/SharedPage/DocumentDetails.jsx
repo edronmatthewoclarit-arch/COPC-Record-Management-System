@@ -3,9 +3,8 @@ import mammoth from "mammoth";
 import { initialDocuments, validateDocumentFile } from "../../api/CopcViewAPI/document.api";
 import Modal from "../../components/ui/Modal";
 
-const SERVER_BASE = (
-  import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api"
-).replace(/\/api$/, "");
+const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
+const SERVER_BASE = API_BASE.replace(/\/api$/, "");
 
 export function DocumentDetails({
   index = 0,
@@ -16,11 +15,15 @@ export function DocumentDetails({
   record,
   parentRequirement,
   userRole = "Program Head",
+  token: passedToken = "",
   onUpdateDocumentStatus,
   onResubmitFile,
   openApprove,
   openRevision,
 }) {
+  const authToken =
+    passedToken ||
+    (typeof window !== "undefined" ? localStorage.getItem("copc-token") || "" : "");
   const resubmitInputRef = useRef(null);
   const base =
     passedDoc ||
@@ -90,11 +93,101 @@ export function DocumentDetails({
   const rawFilePath = initialDoc.filePath
     ? String(initialDoc.filePath).replace(/^\.?\//, "")
     : null;
-  const fileUrl = rawFilePath
+  const legacyFileUrl = rawFilePath
     ? /^https?:\/\//i.test(rawFilePath)
       ? rawFilePath
       : `${SERVER_BASE}/${rawFilePath}`
-    : localBlobUrl;
+    : null;
+  const downloadEndpoint =
+    authToken && (initialDoc.documentId || initialDoc.id) && rawFilePath
+      ? `${API_BASE}/documents/${initialDoc.documentId || initialDoc.id}/download`
+      : null;
+
+  const [authedFileUrl, setAuthedFileUrl] = useState(null);
+  const [fileLoading, setFileLoading] = useState(false);
+  const [fileAccessError, setFileAccessError] = useState("");
+
+  useEffect(() => {
+    if (initialDoc.localFile instanceof File) {
+      setAuthedFileUrl(null);
+      setFileLoading(false);
+      setFileAccessError("");
+      return;
+    }
+    if (!downloadEndpoint && !legacyFileUrl) {
+      setAuthedFileUrl(null);
+      setFileLoading(false);
+      setFileAccessError("");
+      return;
+    }
+
+    let active = true;
+    let createdObjectUrl = null;
+    setFileLoading(true);
+    setFileAccessError("");
+
+    const fetchWithAuth = async (url) => {
+      const headers = authToken ? { Authorization: `Bearer ${authToken}` } : {};
+      return fetch(url, { headers });
+    };
+
+    const loadFile = async () => {
+      try {
+        let res = null;
+        if (downloadEndpoint) {
+          res = await fetchWithAuth(downloadEndpoint);
+          if ((res.status === 404 || res.status === 405) && legacyFileUrl) {
+            res = await fetchWithAuth(legacyFileUrl);
+          }
+        } else if (legacyFileUrl) {
+          res = await fetchWithAuth(legacyFileUrl);
+        }
+
+        if (!res) {
+          if (active) setAuthedFileUrl(null);
+          return;
+        }
+        if (res.status === 401 || res.status === 403) {
+          if (active) {
+            setAuthedFileUrl(null);
+            setFileAccessError("You do not have permission to view or download this file.");
+          }
+          return;
+        }
+        if (!res.ok) {
+          throw new Error("Unable to load document file.");
+        }
+
+        const blob = await res.blob();
+        createdObjectUrl = URL.createObjectURL(blob);
+        if (active) {
+          setAuthedFileUrl(createdObjectUrl);
+        } else {
+          URL.revokeObjectURL(createdObjectUrl);
+        }
+      } catch (err) {
+        if (!active) return;
+        if (legacyFileUrl && !downloadEndpoint) {
+          setAuthedFileUrl(legacyFileUrl);
+        } else {
+          setFileAccessError(err.message || "Unable to load document file.");
+        }
+      } finally {
+        if (active) setFileLoading(false);
+      }
+    };
+
+    loadFile();
+
+    return () => {
+      active = false;
+      if (createdObjectUrl) {
+        URL.revokeObjectURL(createdObjectUrl);
+      }
+    };
+  }, [downloadEndpoint, legacyFileUrl, authToken, initialDoc.localFile]);
+
+  const fileUrl = localBlobUrl || authedFileUrl;
   const extMatch = (initialDoc.name || "").match(/\.([a-z0-9]+)$/i);
   const fileExt = (extMatch ? extMatch[1] : "PDF").toUpperCase();
   const isPdf = fileExt === "PDF" || (initialDoc.fileType || "").includes("pdf");
@@ -475,7 +568,15 @@ export function DocumentDetails({
               textAlign: "left",
             }}
           >
-            {fileUrl && isPdf ? (
+            {fileLoading ? (
+              <div style={{ textAlign: "center", padding: "48px 16px", color: "#64748b" }}>
+                Loading document preview...
+              </div>
+            ) : fileAccessError ? (
+              <div style={{ textAlign: "center", padding: "48px 16px", color: "#b91c1c" }}>
+                {fileAccessError}
+              </div>
+            ) : fileUrl && isPdf ? (
               <iframe
                 src={fileUrl}
                 title={initialDoc.name}

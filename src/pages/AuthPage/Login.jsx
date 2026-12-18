@@ -1,34 +1,12 @@
-import { useEffect, useRef, useState } from "react";
-import { ROLES, loginUser } from "../../api/UserAuthentication/auth.api";
+import { useState } from "react";
+import { loginUser } from "../../api/UserAuthentication/auth.api";
 
 export function Login({ onLogin }) {
-  const [role, setRole] = useState("");
-  const [roleOpen, setRoleOpen] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const dropdownRef = useRef(null);
-
-  useEffect(() => {
-    function handleOutsideClick(event) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
-        setRoleOpen(false);
-      }
-    }
-    function handleEscape(event) {
-      if (event.key === "Escape") {
-        setRoleOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleOutsideClick);
-    document.addEventListener("keydown", handleEscape);
-    return () => {
-      document.removeEventListener("mousedown", handleOutsideClick);
-      document.removeEventListener("keydown", handleEscape);
-    };
-  }, []);
 
   async function submit(event) {
     event.preventDefault();
@@ -36,7 +14,7 @@ export function Login({ onLogin }) {
     try {
       setError("");
       setSubmitting(true);
-      const authData = await loginUser({ email, password, role });
+      const authData = await loginUser({ email, password });
       onLogin(authData);
     } catch (err) {
       setError(err.message);
@@ -69,68 +47,6 @@ export function Login({ onLogin }) {
         </div>
 
         <form onSubmit={submit}>
-          <label htmlFor="login-role">
-            Users <span style={{ fontWeight: 400, opacity: 0.7 }}>(Auto-detect or select)</span>
-          </label>
-          <div className="role-dropdown" ref={dropdownRef}>
-            <button
-              id="login-role"
-              type="button"
-              className={`login-field role-dropdown-trigger ${roleOpen ? "open" : ""}`}
-              aria-haspopup="listbox"
-              aria-expanded={roleOpen}
-              onClick={() => setRoleOpen((prev) => !prev)}
-            >
-              <span className={role ? "selected" : "placeholder"}>
-                {role || "Auto-detect role"}
-              </span>
-              <svg
-                className="role-chevron"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="m6 9 6 6 6-6" />
-              </svg>
-            </button>
-
-            {roleOpen && (
-              <ul className="role-dropdown-menu" role="listbox">
-                <li role="option" aria-selected={role === ""}>
-                  <button
-                    type="button"
-                    className={`role-dropdown-option ${role === "" ? "active" : ""}`}
-                    onClick={() => {
-                      setRole("");
-                      setRoleOpen(false);
-                      if (error) setError("");
-                    }}
-                  >
-                    Auto-detect role
-                  </button>
-                </li>
-                {ROLES.map((item) => (
-                  <li key={item} role="option" aria-selected={role === item}>
-                    <button
-                      type="button"
-                      className={`role-dropdown-option ${role === item ? "active" : ""}`}
-                      onClick={() => {
-                        setRole(item);
-                        setRoleOpen(false);
-                        if (error) setError("");
-                      }}
-                    >
-                      {item}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
 
           <label htmlFor="login-email">
             Username <span className="req">*</span>
